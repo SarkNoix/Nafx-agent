@@ -884,14 +884,16 @@ if (CONFIG.dry) {
   process.exit(0);
 }
 
-const server = http.createServer((req, res) => {
+const onRequest = (req, res) => {
   lastSample.req++;
   try {
     handle(req, res);
   } catch (e) {
     replyError(res, 500, 'gateway', 'gateway_internal', String(e && e.message || e));
   }
-});
+};
+
+const server = http.createServer(onRequest);
 
 server.keepAliveTimeout = 60 * 1000;
 server.headersTimeout = 15 * 1000;
@@ -922,6 +924,20 @@ server.on('error', (err) => {
 server.listen(CONFIG.port, CONFIG.bind, () => {
   ensureDir(LOG_DIR);
   loadRuntime();
+  // 只绑 IPv4 回环时，浏览器访问 localhost 可能先试 ::1 然后被拒 —— 再开一个 v6 回环端口
+  if (CONFIG.bind === '127.0.0.1' || CONFIG.bind === 'localhost') {
+    const v6 = http.createServer(onRequest);
+    v6.keepAliveTimeout = server.keepAliveTimeout;
+    v6.headersTimeout = server.headersTimeout;
+    v6.once('error', (e) => {
+      if (e.code !== 'EADDRNOTAVAIL' && e.code !== 'EAFNOSUPPORT' && e.code !== 'EADDRINUSE') {
+        console.error('IPv6 回环监听失败：' + e.message);
+      }
+    });
+    v6.listen(CONFIG.port, '::1', () => {
+      console.log('  同时监听 [::1]:' + CONFIG.port + '（浏览器走 localhost 的 IPv6 也能进）');
+    });
+  }
   logLine({
     t: nowStr(), ev: 'start', port: CONFIG.port, bind: CONFIG.bind, pid: process.pid, token: !!CONFIG.token,
     modelMode: runtime.mode, localTarget: runtime.local.origin, apiTarget: runtime.api.origin, model: runtime.label,
