@@ -152,7 +152,7 @@ skills 目录里每个 .ps1 就是一个技能。
   它就只能在 workspace 目录里活动
 · 推理和工具默认全在本机跑，不联网，数据不出门；
   只有你让它用网页搜索 / 网页抓取 / 下载文件时才会联网
-· 切到接口模式（DeepSeek）后，任务内容会发到服务商，并按 token 花钱；
+· 切到接口模式（云端服务商，如 DeepSeek / 智谱 / 百炼）后，任务内容会发到服务商，并按 token 花钱；
   单价在 config.json 的 apiPrice* 里，本地模式不花钱
 · GPU 版不随安装包分发，要自己把 CUDA 版 llama.cpp 放进 llama-gpu 目录
 

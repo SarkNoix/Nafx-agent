@@ -70,7 +70,7 @@ Nafx 是一个跑在你自己电脑上的 AI 助手。你说话，它动手—�
 
 - **完全本地**：模型跑在你电脑上，数据不出门
 - **不用显卡**：CPU 就能跑，核显机器也行
-- **默认不花钱**：本地模型没有 API、没有订阅；想快可以切 DeepSeek 接口，按 token 计费，面板里能看到累计花费
+- **默认不花钱**：本地模型没有 API、没有订阅；想快可以切云端接口（DeepSeek / 智谱 / 百炼 / 自建中转），按 token 计费，面板里能看到累计花费
 - **能真干活**：29 个预设技能 + 66 个工具，常见活儿一句话搞定
 - **可扩展**：加一个 `.ps1` 文件就是一个新技能
 - **Windows 原生**：纯 PowerShell，不装 Python，不装 Node
@@ -333,7 +333,7 @@ context = (总内存 - 2.5 - 模型大小 - 0.5) * 1024 / 每token内存
 
 ```json
 "model":       "models/xxx.gguf",  // 模型路径
-"modelMode":   "local",             // local = 本地 llama；api = DeepSeek 接口
+"modelMode":   "local",             // local = 本地 llama；api = 云端接口（DeepSeek / 智谱 / 百炼 / 自建中转）
 "context":     6144,                // 上下文长度，越大记得越多但越慢（8GB 老机器用 自动调参.bat 会压到 5120 以下）
 "maxTokens":   600,                 // 单步最多生成多少，太大会卡
 "maxSteps":    25,                  // 一个任务最多几步
@@ -352,7 +352,17 @@ context = (总内存 - 2.5 - 模型大小 - 0.5) * 1024 / 每token内存
 "apiPriceOut":      3.0,            // 元 / 百万 token：输出
 ```
 
+上面是 DeepSeek 的示例值。换服务商只改 `apiBase` / `apiModel` / `apiContext` 和三个单价，
+例如智谱：
+
+```json
+"apiBase":    "https://open.bigmodel.cn/api/paas/v4",
+"apiModel":   "glm-5.3-flash",
+"apiContext": 128000,
+```
+
 `apiPrice*` 只影响面板里「累计花费」的估算，改价就改这三个数。key 在 `api-key.json`，不进 git。
+**注意 `api-key.json` 只能是纯 JSON，不能写 `#` 注释**，否则整个文件解析失败、接口模式起不来。
 
 ---
 
@@ -414,7 +424,7 @@ Write-Output ("这里有 " + $files.Count + " 个文件")
 
 浏览器打开 `http://127.0.0.1:8090`。面板就是 `agent/dashboard.html` 一个文件，数据走 `/api/state`（运行中约 350 毫秒刷一次）。
 
-**顶栏从左到右**：`Nafx`（点它有彩蛋）· 模型名 · 模型来源胶囊（`本地 llama` ↔ `DeepSeek 接口`，点一下切）· 意图 · 步骤 · 用时 · 累计用量胶囊。
+**顶栏从左到右**：`Nafx`（点它有彩蛋）· 模型名 · 模型来源胶囊（`本地 llama` ↔ `接口`，点一下切）· 意图 · 步骤 · 用时 · 累计用量胶囊。
 最右边是五套主题和 `模型 / 队列 / 历史 / 设置` 四个抽屉。
 
 ![累计用量明细](images/panel-usage.jpg)
@@ -425,7 +435,7 @@ Write-Output ("这里有 " + $files.Count + " 个文件")
   `agent/logs/usage.json`，跨任务、重启都不清零。
 - 输入 = 新算的 + 缓存命中的（llama 的 `prompt_n` 只是这次新算的那部分，单用会把总量算小）。
 - 接口模式下第三格自动变成 `¥花费`，按 `config.json` 里的单价估算
-  （`apiPriceIn` / `apiPriceCacheHit` / `apiPriceOut`，单位是元 / 百万 token，默认 DeepSeek 官方价）。
+  （`apiPriceIn` / `apiPriceCacheHit` / `apiPriceOut`，单位是元 / 百万 token，默认按 DeepSeek 官方价预设）。
 - 点开明细：累计请求数、累计输入、其中缓存命中、累计输出、累计总计、累计花费；
   下面再分一段「本次请求」，写这一次的命中 / 新算 / 生成 / 速度 / 上下文。
 
@@ -533,19 +543,19 @@ Write-Output ("这里有 " + $files.Count + " 个文件")
 
 ---
 
-## 两种模型来源：本地 llama / DeepSeek 接口
+## 两种模型来源：本地 llama / 云端接口
 
 顶栏那个胶囊点一下就切，配置里对应 `modelMode`：
 
-| | 本地 llama | DeepSeek 接口 |
+| | 本地 llama | 云端接口 |
 |---|---|---|
-| 位置 | 自己的电脑 | DeepSeek 服务器 |
+| 位置 | 自己的电脑 | 服务商服务器（DeepSeek / 智谱 / 百炼 / 自建中转） |
 | 速度 | 4B 模型约 3.7 tok/s，首字等几十秒 | 快得多，首字基本秒回 |
 | 花钱 | 0 | 按 token 计费 |
 | 数据 | 不出门 | 任务内容会发到服务商 |
-| 上下文 | 6144（按内存算） | 64000（`apiContext`，别超过服务商上限） |
+| 上下文 | 6144（按内存算） | 按 `apiContext` 填，别超过服务商上限 |
 
-**切到接口模式**：确认 `api-key.json` 里填了 key（去 <https://platform.deepseek.com/api_keys> 建一个，只改 `apiKey` 那行），
+**切到接口模式**：确认 `api-key.json` 里填了 key（去服务商后台建一个，只改 `apiKey` 那行），
 然后在顶栏点胶囊，或者在设置里把「模型来源」改成 `api`。**正在跑的任务不受影响，下次发任务才生效。**
 
 **花费怎么算**：agent 用服务商返回的 `usage`（`prompt_tokens` / `completion_tokens` / `prompt_cache_hit_tokens`）累加，
@@ -874,6 +884,7 @@ prefill 直接掉到 13 tok/s，一个请求准备 5 分钟。**所以别为了�
 
 Nafx 会按任务类型只发 4-8 个相关工具，不是全发 50 个。没匹配到任务类型时也只发 9 个常用的——这条改动让「找出所有 txt 文件」从 126 秒降到 50 秒。
 这一步省了约 1000 token，直接体现在每步快十几秒上。
+注：如果需要自定义配发工具数，建议单次配发不要超过15个工具，每一个工具都会占上下文，直接影响性能
 
 **④ 大文件别整个读。**
 
@@ -972,3 +983,4 @@ MIT。随便用，随便改。
 
 用出问题别找我，用出好东西欢迎告诉我。
 
+*Noix*
