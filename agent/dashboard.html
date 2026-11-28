@@ -14,56 +14,58 @@
    glass 液态玻璃：粉紫渐变 + 毛玻璃
    ============================================================ */
 :root,[data-theme="dark"]{
-  --bg:#0b0c0f; --bg2:#0e1015;
-  --panel:#12141a; --panel2:#181b23; --panel3:#1f232d;
-  --fg:#eef0f4; --dim:#9aa2b1; --faint:#707a8c;
-  --line:#232733; --line2:#2c3140;
-  --accent:#6ea8fe; --accent2:#a78bfa;
+  /* 中性灰打底 + 单一强调色。原来蓝紫双色渐变是"AI 味"的主要来源，现在只留一个蓝。 */
+  --bg:#0b0b0d; --bg2:#0f0f11;
+  --panel:#141416; --panel2:#18181b; --panel3:#1e1e22;
+  --fg:#e8e8ea; --dim:#9a9aa2; --faint:#6f6f78;
+  --line:#26262b; --line2:#33333a;
+  --accent:#5b8def; --accent2:#5b8def;
+  --accent-rgb:91,141,239;
   /* 压在 --accent 上的文字色。
      玻璃主题的 accent 是浅粉白，配白字会糊成一片（对比度 1.19，等于看不见），
      所以按钮文字统一用这个变量，各主题各自定义。
      深色主题的 accent 是 #6ea8fe（偏亮的天蓝），白字对比度只有 2.42 也不合格，
      改用深藏青 #08101f 压上去是 7.87。 */
-  --primary-fg:#08101f;
-  --ok:#4ade80; --warn:#fbbf24; --err:#f87171; --run:#38bdf8;
-  --bubble-user-bg:#1b3352; --bubble-user-bd:#274872; --bubble-user-fg:#dce9ff;
-  --bubble-ai-bg:#181b23; --bubble-ai-bd:#232733;
-  --code-bg:#0a0c10; --code-bd:#1e232c; --code-fg:#a8b2c2;
-  --inline-bg:#1c2028; --inline-bd:#262b35; --inline-fg:#9ecbff;
-  --shadow:0 8px 26px rgba(0,0,0,.55);
+  --primary-fg:#0b0b0d;
+  --ok:#3fb950; --warn:#d29922; --err:#f85149; --run:#58a6ff;
+  --bubble-user-bg:#1b1b1f; --bubble-user-bd:#2f3a4b; --bubble-user-fg:#e4e8ef;
+  --bubble-ai-bg:#141416; --bubble-ai-bd:#26262b;
+  --code-bg:#0f0f11; --code-bd:#26262b; --code-fg:#b3b9c4;
+  --inline-bg:#1b1b1f; --inline-bd:#2c2c33; --inline-fg:#a9c4f2;
+  --shadow:0 1px 2px rgba(0,0,0,.40);
   --mask:rgba(0,0,0,.58);
-  --primary-fg:#08101f;
   --inset-hi:rgba(255,255,255,.08);
   --shadow-sm:0 1px 4px rgba(0,0,0,.30);
-  --ok-bg:rgba(74,222,128,.11); --ok-bd:rgba(74,222,128,.38);
-  --err-bg:rgba(248,113,113,.11); --err-bd:rgba(248,113,113,.38);
-  --run-bg:rgba(56,189,248,.11); --run-bd:rgba(56,189,248,.38);
-  --warn-bg:rgba(251,191,36,.11); --warn-bd:rgba(251,191,36,.38);
+  --ok-bg:rgba(63,185,80,.10); --ok-bd:rgba(63,185,80,.30);
+  --err-bg:rgba(248,81,73,.10); --err-bd:rgba(248,81,73,.30);
+  --run-bg:rgba(88,166,255,.10); --run-bd:rgba(88,166,255,.30);
+  --warn-bg:rgba(210,153,34,.10); --warn-bd:rgba(210,153,34,.30);
   --blur:none; --panel-alpha:1;
-  --radius:10px; --radius-lg:14px;
+  --radius:8px; --radius-lg:10px;
 }
 [data-theme="light"]{
-  --bg:#f6f7f9; --bg2:#eef0f4;
-  --panel:#ffffff; --panel2:#f4f5f8; --panel3:#eceef3;
-  --fg:#12151a; --dim:#495261; --faint:#6c7686;
-  --line:#e2e5eb; --line2:#d4d8e0;
-  --accent:#2563eb; --accent2:#7c3aed;
-  --ok:#16a34a; --warn:#d97706; --err:#dc2626; --run:#0284c7;
-  --bubble-user-bg:#e0edff; --bubble-user-bd:#c3dafd; --bubble-user-fg:#16324f;
-  --bubble-ai-bg:#ffffff; --bubble-ai-bd:#e2e5eb;
-  --code-bg:#f6f7f9; --code-bd:#e2e5eb; --code-fg:#3c4553;
-  --inline-bg:#eef1f6; --inline-bd:#dde1e9; --inline-fg:#1d4ed8;
-  --shadow:0 6px 20px rgba(20,30,50,.10);
-  --mask:rgba(25,35,55,.32);
+  --bg:#fafafa; --bg2:#f2f2f3;
+  --panel:#ffffff; --panel2:#f7f7f8; --panel3:#efeff1;
+  --fg:#161618; --dim:#5c5c66; --faint:#8a8a93;
+  --line:#e6e6e8; --line2:#d7d7da;
+  --accent:#2f6feb; --accent2:#2f6feb;
+  --accent-rgb:47,111,235;
+  --ok:#1a7f37; --warn:#9a6700; --err:#cf222e; --run:#0969da;
+  --bubble-user-bg:#f2f2f4; --bubble-user-bd:#e2e2e5; --bubble-user-fg:#161618;
+  --bubble-ai-bg:#ffffff; --bubble-ai-bd:#e6e6e8;
+  --code-bg:#f7f7f8; --code-bd:#e6e6e8; --code-fg:#3d3d44;
+  --inline-bg:#f0f2f7; --inline-bd:#e0e3ea; --inline-fg:#1f4bc0;
+  --shadow:0 1px 2px rgba(17,17,20,.06);
+  --mask:rgba(20,20,24,.30);
   --primary-fg:#ffffff;
-  --inset-hi:rgba(255,255,255,.85);
-  --shadow-sm:0 1px 4px rgba(20,30,50,.12);
-  --ok-bg:rgba(22,163,74,.10); --ok-bd:rgba(22,163,74,.32);
-  --err-bg:rgba(220,38,38,.09); --err-bd:rgba(220,38,38,.30);
-  --run-bg:rgba(2,132,199,.09); --run-bd:rgba(2,132,199,.30);
-  --warn-bg:rgba(217,119,6,.09); --warn-bd:rgba(217,119,6,.30);
+  --inset-hi:rgba(255,255,255,0);
+  --shadow-sm:0 1px 2px rgba(17,17,20,.07);
+  --ok-bg:rgba(26,127,55,.08); --ok-bd:rgba(26,127,55,.28);
+  --err-bg:rgba(207,34,46,.08); --err-bd:rgba(207,34,46,.28);
+  --run-bg:rgba(9,105,218,.08); --run-bd:rgba(9,105,218,.28);
+  --warn-bg:rgba(154,103,0,.08); --warn-bd:rgba(154,103,0,.28);
   --blur:none; --panel-alpha:1;
-  --radius:10px; --radius-lg:14px;
+  --radius:8px; --radius-lg:10px;
 }
 [data-theme="glass"]{
   --bg:transparent; --bg2:transparent;
@@ -3784,99 +3786,154 @@ header #btnModel,header #btnQueue,header #btnJobs,header #btnHist,header #btnSet
 [data-theme="mo"] .step:not(.open) .think-block.live{display:block}
 
 /* ============================================================
-   精修层：深色玻璃（只作用于 dark，其他主题一个字不动）
-   —— 全部是观感：背景、边线、阴影、圆角、焦点环。
-      没有新增结构、没有改尺寸，所以不会挤乱任何既有面板。
+   精修层：平面化（替换原来的"深色玻璃"）
+   —— 原来这里是一整套毛玻璃 + 蓝紫光晕 + 悬浮位移，
+      那是典型「AI 生成界面」的样子。现在只做减法：
+      纯色面、1px 细线、无模糊、无光晕、无位移。
    ============================================================ */
 html[data-theme="dark"] body{
-  background:
-    radial-gradient(1200px 680px at 6% -14%, rgba(88,124,255,.115) 0%, rgba(88,124,255,0) 62%),
-    radial-gradient(1000px 560px at 104% 114%, rgba(150,92,255,.105) 0%, rgba(150,92,255,0) 62%),
-    radial-gradient(140% 108% at 50% 0%, rgba(0,0,0,0) 54%, rgba(0,0,0,.40) 100%),
-    linear-gradient(180deg,#0a0b0f 0%,#0b0d13 55%,#08090d 100%);
-  background-attachment:fixed;
+  background:var(--bg);
+  background-attachment:scroll;
 }
 
 html[data-theme="dark"] header{
-  background:linear-gradient(180deg,rgba(21,24,32,.88),rgba(14,16,21,.70));
-  border-bottom:1px solid rgba(255,255,255,.055);
-  backdrop-filter:blur(18px) saturate(1.05);-webkit-backdrop-filter:blur(18px) saturate(1.05);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.045), 0 8px 22px rgba(0,0,0,.30);
+  background:var(--panel);
+  border-bottom:1px solid var(--line);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  box-shadow:none;
 }
 
-/* 顶栏按钮：默认几乎透明，悬停才浮起一层。原来是一圈实线框，看着硬 */
+/* 顶栏按钮：透明底 + 一条细线，悬停只换底色，不浮起来 */
 html[data-theme="dark"] header button.ghost,
 html[data-theme="dark"] header .mode-pill{
-  background:rgba(255,255,255,.035);
-  border:1px solid rgba(255,255,255,.06);
-  border-radius:9px;
-  transition:transform .16s cubic-bezier(.34,1.3,.64,1), background .16s, border-color .16s, color .16s;
+  background:transparent;
+  border:1px solid var(--line);
+  border-radius:6px;
+  transition:background .12s ease, border-color .12s ease, color .12s ease;
 }
 html[data-theme="dark"] header button.ghost:hover,
 html[data-theme="dark"] header .mode-pill:hover{
-  background:rgba(255,255,255,.075);border-color:rgba(255,255,255,.15);color:var(--fg);
-  transform:translateY(-1px);
+  background:var(--panel2);
+  border-color:var(--line2);
+  color:var(--fg);
+  transform:none;
 }
 html[data-theme="dark"] header button.ghost:active,
-html[data-theme="dark"] header .mode-pill:active{transform:translateY(0) scale(.97)}
+html[data-theme="dark"] header .mode-pill:active{
+  transform:none;
+}
 
-html[data-theme="dark"] .brand{filter:drop-shadow(0 0 12px rgba(110,168,254,.14))}
+html[data-theme="dark"] .brand{filter:none}
 
 html[data-theme="dark"] .hbar-live{
-  background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.025));
-  border-color:rgba(255,255,255,.07);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+  background:var(--panel2);
+  border-color:var(--line);
+  box-shadow:none;
 }
 
-/* 底部输入区：和顶栏同一套玻璃，上下呼应 */
+/* 底部输入区：不再"上下呼应的玻璃"，就是一块面板 */
 html[data-theme="dark"] .composer{
-  background:linear-gradient(180deg,rgba(17,19,25,.84),rgba(11,13,17,.90));
-  border-top:1px solid rgba(255,255,255,.055);
-  backdrop-filter:blur(18px) saturate(1.04);-webkit-backdrop-filter:blur(18px) saturate(1.04);
-  box-shadow:0 -12px 30px rgba(0,0,0,.26);
+  background:var(--panel);
+  border-top:1px solid var(--line);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  box-shadow:none;
 }
 html[data-theme="dark"] textarea{
-  border-radius:14px;border-color:rgba(255,255,255,.07);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  border-radius:8px;
+  border-color:var(--line);
+  box-shadow:none;
 }
 html[data-theme="dark"] textarea:focus{
-  border-color:rgba(110,168,254,.45);
-  box-shadow:0 0 0 3px rgba(110,168,254,.10), inset 0 1px 0 rgba(255,255,255,.04);
+  border-color:var(--accent);
+  box-shadow:none;
 }
 
-/* 气泡：圆角统一 15px，一层很淡的顶光 + 软投影 */
+/* 气泡：小圆角、纯色、只有一条描边，靠描边区分角色 */
 html[data-theme="dark"] .msg .bubble{
-  border-radius:15px;
-  box-shadow:0 2px 12px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.035);
+  border-radius:8px;
+  box-shadow:none;
 }
 html[data-theme="dark"] .msg.user .bubble{
-  background:linear-gradient(180deg,#1d3a5c,#1a3151);
-  border-color:#2b4d78;
-  box-shadow:0 3px 16px rgba(28,66,132,.30), inset 0 1px 0 rgba(255,255,255,.07);
+  background:var(--bubble-user-bg);
+  border-color:var(--bubble-user-bd);
+  box-shadow:none;
 }
 html[data-theme="dark"] .msg.assistant .bubble{
-  background:linear-gradient(180deg,rgba(26,29,37,.96),rgba(22,25,32,.96));
+  background:var(--bubble-ai-bg);
 }
 
-/* 推荐提示块 */
+/* 推荐提示块：去掉胶囊和悬停光晕 */
 html[data-theme="dark"] .chip{
-  background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.085);border-radius:999px;
+  background:transparent;
+  border-color:var(--line);
+  border-radius:6px;
 }
 html[data-theme="dark"] .chip:hover{
-  border-color:rgba(110,168,254,.42);
-  box-shadow:0 0 0 3px rgba(110,168,254,.08);
-  transform:translateY(-1px);
+  border-color:var(--line2);
+  background:var(--panel2);
+  box-shadow:none;
+  transform:none;
 }
 
-/* 滚动条：细、半透明、悬停才显形 */
-html[data-theme="dark"] ::-webkit-scrollbar{width:9px;height:9px}
+html[data-theme="dark"] ::-webkit-scrollbar{width:8px;height:8px}
 html[data-theme="dark"] ::-webkit-scrollbar-track{background:transparent}
 html[data-theme="dark"] ::-webkit-scrollbar-thumb{
-  background:rgba(255,255,255,.09);border-radius:99px;
-  border:2px solid transparent;background-clip:content-box;
+  background:var(--line);
+  border-radius:0;
+  border:0;
 }
-html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.17);background-clip:content-box}
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:var(--line2)}
 
+/* ============================================================
+   去装饰（除玻璃主题外一律生效）
+   渐变按钮、发光圆点、双色进度条 —— 全换成纯色变量。
+   玻璃主题那套是刻意做的，单独留着，不在这条规则里。
+   ============================================================ */
+html:not([data-theme="glass"]) button.primary,
+html:not([data-theme="glass"]) .send,
+html:not([data-theme="glass"]) .gauge-fill,
+html:not([data-theme="glass"]) .ctx-seg.seg-prompt,
+html:not([data-theme="glass"]) .hbar-live #hlBar{
+  background-image:none !important;
+  background-color:var(--accent);
+}
+html:not([data-theme="glass"]) .sys-bar > i{
+  background-image:none !important;
+  background-color:var(--accent);
+}
+html:not([data-theme="glass"]) .sys-bar > i.warn{
+  background-image:none !important;
+  background-color:var(--err);
+}
+html:not([data-theme="glass"]) .ctx-seg.seg-history{
+  background-image:none !important;
+  background-color:var(--run);
+}
+html:not([data-theme="glass"]) .ctx-seg.seg-tools{
+  background-image:none !important;
+  background-color:var(--warn);
+}
+/* 运行中的思考块：左边一条竖线 + 浅底，不用横向渐变 */
+html:not([data-theme="glass"]) .think-block.live{
+  background:var(--panel2);
+}
+/* 按钮不再"浮起 1px"，也不再打光圈 */
+html:not([data-theme="glass"]) button.primary:hover,
+html:not([data-theme="glass"]) #send:hover{
+  transform:none;
+  filter:none;
+}
+/* 圆点/品牌这类发光效果统一关掉 */
+html:not([data-theme="glass"]) .dot,
+html:not([data-theme="glass"]) .brand{
+  box-shadow:none !important;
+  filter:none !important;
+}
+/* 状态灯呼吸动画关掉，静态即可 */
+html:not([data-theme="glass"]) .dot.pulse,
+html:not([data-theme="glass"]) .pulse{
+  animation:none !important;
+}
 /* ============================================================
    彩蛋游戏：连点 Logo 5 次（2.6 秒内）弹出
    ============================================================ */

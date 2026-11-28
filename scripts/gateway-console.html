@@ -3,211 +3,182 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nafx 网关控制台</title>
+<title>Nafx 网关</title>
 <style>
+  /* 平面、细线、纯色。没有渐变、没有毛玻璃、没有发光。 */
   :root{
-    --bg:#070a10; --ink:#e8edf7; --dim:#8b98b0; --line:rgba(255,255,255,.08);
-    --card:rgba(255,255,255,.045); --blue:#6ea8fe; --purple:#b39ddb; --orange:#ffa657;
-    --green:#6ee7b7; --amber:#ffc857; --red:#ff7676;
+    --bg:#0b0b0d; --panel:#141416; --panel2:#18181b;
+    --line:#26262b; --line2:#33333a;
+    --fg:#e8e8ea; --dim:#9a9aa2; --faint:#6f6f78;
+    --accent:#5b8def; --gray:#8f8f99; --amber:#d29922;
+    --ok:#3fb950; --warn:#d29922; --err:#f85149;
   }
   *{box-sizing:border-box}
-  html,body{height:100%}
   body{
-    margin:0; color:var(--ink); font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;
-    background:
-      radial-gradient(1100px 620px at 12% -10%, rgba(110,168,254,.16), transparent 62%),
-      radial-gradient(900px 520px at 92% 8%, rgba(179,157,219,.13), transparent 60%),
-      radial-gradient(1200px 700px at 50% 120%, rgba(80,120,255,.07), transparent 60%),
-      var(--bg);
-    background-attachment:fixed;
+    margin:0;background:var(--bg);color:var(--fg);
+    font:13px/1.55 -apple-system,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif;
+    font-variant-numeric:tabular-nums;
   }
-  .wrap{max-width:1180px; margin:0 auto; padding:26px 22px 40px}
+  .wrap{max-width:1120px;margin:0 auto;padding:22px 20px 36px}
+
   header{
-    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
-    padding:16px 18px; border-radius:16px; border:1px solid var(--line);
-    background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
-    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
-    box-shadow:0 18px 44px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:0 0 14px;border-bottom:1px solid var(--line);
   }
-  .brand{display:flex; align-items:center; gap:10px; font-weight:650; letter-spacing:.4px; font-size:17px}
-  .orb{width:10px;height:10px;border-radius:50%;background:var(--blue);box-shadow:0 0 14px rgba(110,168,254,.9);animation:pulse 2.4s infinite}
-  @keyframes pulse{0%,100%{opacity:.55;transform:scale(.92)}50%{opacity:1;transform:scale(1.06)}}
-  .pill{
-    padding:4px 11px; border-radius:999px; font-size:12px; color:var(--dim);
-    border:1px solid var(--line); background:rgba(255,255,255,.04);
+  .brand{font-size:14px;font-weight:600;letter-spacing:.2px}
+  .tag{
+    font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:2px 7px;
   }
-  .pill.on{color:var(--green);border-color:rgba(110,231,183,.35);background:rgba(110,231,183,.08)}
-  .pill.api{color:var(--orange);border-color:rgba(255,166,87,.4);background:rgba(255,166,87,.1)}
-  .pill.local{color:var(--purple);border-color:rgba(179,157,219,.4);background:rgba(179,157,219,.1)}
+  .tag.on{color:var(--ok);border-color:#2ea043}
+  .tag.warn{color:var(--amber);border-color:#6b5316}
   .grow{flex:1}
-  .muted{color:var(--dim);font-size:12.5px}
-  .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
-  .card{
-    padding:15px 16px;border-radius:15px;border:1px solid var(--line);
-    background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-    box-shadow:0 14px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.05);
-  }
-  .card.is-active{border-color:rgba(110,168,254,.32);background:rgba(110,168,254,.055)}
-  .card h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--dim);display:flex;align-items:center;gap:7px}
-  .card h3 .tag{
-    margin-left:auto;font-size:10.5px;padding:1px 7px;border-radius:999px;font-weight:500;
-    color:var(--blue);border:1px solid rgba(110,168,254,.35);background:rgba(110,168,254,.1);
-  }
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--red);flex:0 0 auto}
-  .dot.ok{background:var(--green);box-shadow:0 0 10px rgba(110,231,183,.7)}
-  .kv{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:2.5px 0}
-  .kv b{font-weight:560;color:#dbe5f7;font-variant-numeric:tabular-nums}
+  .stamp{font-size:11.5px;color:var(--faint)}
+
+  .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin-top:16px;
+    background:var(--line);border:1px solid var(--line)}
+  .card{background:var(--panel);padding:13px 14px 12px}
+  .card.on{background:#151517}
+  .card h3{margin:0 0 9px;font-size:12px;font-weight:600;color:var(--dim);
+    display:flex;align-items:center;gap:6px}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--err);flex:0 0 auto}
+  .dot.ok{background:var(--ok)}
+  .badge{margin-left:auto;font-size:10.5px;color:var(--accent)}
+  .target{font-size:11px;color:var(--faint);line-height:1.4;overflow-wrap:anywhere;
+    min-height:30px;margin-bottom:8px}
+  .kv{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}
   .kv span{color:var(--dim);white-space:nowrap}
-  .target{font-size:11px;color:var(--dim);overflow-wrap:anywhere;margin-bottom:6px;line-height:1.4;min-height:32px}
-  .bar{height:5px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden;margin:7px 0 3px}
-  .bar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#3f7fe8,#6ea8fe);transition:width .35s ease}
-  .bar.local i{background:linear-gradient(90deg,#8b6ec2,#b39ddb)}
-  .bar.api i{background:linear-gradient(90deg,#c4832f,#ffa657)}
-  .panel{
-    margin-top:14px;padding:16px 17px;border-radius:15px;border:1px solid var(--line);
-    background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  }
-  .panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:13px;color:var(--dim)}
-  canvas{width:100%;height:190px;display:block}
-  .legend{display:flex;gap:18px;font-size:12px;color:var(--dim);margin-top:6px}
-  .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
-  .legend .p i{background:var(--blue)}
-  .legend .l i{background:var(--purple)}
-  .legend .a i{background:var(--orange)}
-  .lg{opacity:.45}
-  .lg.off{text-decoration:line-through}
-  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:2px 30px}
-  .sub{font-size:11.5px;color:var(--dim);opacity:.8;margin:2px 0 6px;letter-spacing:.3px}
-  .logwrap{max-height:330px;overflow:auto;border-radius:10px;border:1px solid rgba(255,255,255,.05)}
-  table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
-  thead th{
-    position:sticky;top:0;text-align:left;padding:9px 10px;color:var(--dim);font-weight:500;
-    background:rgba(12,17,26,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
-  }
-  tbody td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.045);white-space:nowrap}
-  tbody tr:hover{background:rgba(255,255,255,.035)}
-  .c2{color:var(--green)} .c3{color:var(--amber)} .c4{color:var(--red)} .c0{color:var(--dim)}
-  .path{color:#cfd9ea;max-width:360px;overflow:hidden;text-overflow:ellipsis}
-  footer{margin-top:18px;text-align:center;color:var(--dim);font-size:12px}
-  @media (max-width:980px){ .cards{grid-template-columns:repeat(2,minmax(0,1fr))} }
-  @media (max-width:660px){ .cards{grid-template-columns:1fr} }
+  .kv b{font-weight:500;color:var(--fg);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar{height:3px;background:var(--panel2);margin:7px 0 4px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s linear}
+
+  section{margin-top:18px}
+  .head{display:flex;justify-content:space-between;align-items:baseline;
+    padding-bottom:7px;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}
+  canvas{width:100%;height:180px;display:block;margin-top:10px}
+  .legend{display:flex;gap:16px;font-size:11.5px;color:var(--dim);margin-top:8px}
+  .legend i{display:inline-block;width:14px;height:2px;vertical-align:3px;margin-right:5px}
+  .legend .p i{background:var(--accent)}
+  .legend .l i{background:var(--gray)}
+  .legend .a i{background:var(--amber)}
+  .legend span.off{color:var(--faint)}
+
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 28px;margin-top:10px}
+  .kv.wide{grid-column:1/-1}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+  thead th{text-align:left;padding:6px 8px;color:var(--faint);font-weight:500;
+    border-bottom:1px solid var(--line)}
+  tbody td{padding:6px 8px;border-bottom:1px solid #1c1c20;white-space:nowrap}
+  .path{color:#c8c8cf;max-width:340px;overflow:hidden;text-overflow:ellipsis}
+  .c2{color:var(--ok)} .c3{color:var(--warn)} .c4{color:var(--err)} .c0{color:var(--faint)}
+  footer{margin-top:20px;padding-top:12px;border-top:1px solid var(--line);
+    color:var(--faint);font-size:11.5px}
+  @media (max-width:960px){ .cards{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:600px){ .cards{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><span class="orb"></span>Nafx 网关</div>
-    <span class="pill" id="route">—</span>
-    <span class="pill" id="uptime">—</span>
-    <span class="pill on" id="alive">连接中…</span>
-    <div class="grow"></div>
-    <span class="muted" id="stamp">—</span>
+    <span class="brand">Nafx 网关</span>
+    <span class="tag" id="route">—</span>
+    <span class="tag" id="uptime">—</span>
+    <span class="tag on" id="alive">连接中</span>
+    <span class="grow"></span>
+    <span class="stamp" id="stamp">—</span>
   </header>
 
-  <section class="cards">
+  <div class="cards">
     <div class="card" id="card-panel">
-      <h3><span class="dot" id="dot-panel"></span>面板后端</h3>
+      <h3><span class="dot" id="dot-panel"></span>面板</h3>
       <div class="target" id="target-panel">—</div>
       <div class="kv"><span>在途 / 上限</span><b id="inflight-panel">—</b></div>
       <div class="bar"><i id="bar-panel"></i></div>
-      <div class="kv"><span>均延迟</span><b id="lat-panel">—</b></div>
+      <div class="kv"><span>延迟</span><b id="lat-panel">—</b></div>
       <div class="kv"><span>错误率</span><b id="err-panel">—</b></div>
-      <div class="kv"><span>累计请求</span><b id="req-panel">—</b></div>
+      <div class="kv"><span>请求</span><b id="req-panel">—</b></div>
       <div class="kv"><span>流量</span><b id="bytes-panel">—</b></div>
     </div>
 
     <div class="card" id="card-local">
-      <h3><span class="dot" id="dot-local"></span>本地模型<span class="tag" id="tag-local" style="display:none">默认</span></h3>
+      <h3><span class="dot" id="dot-local"></span>本地模型<span class="badge" id="tag-local" style="display:none">默认</span></h3>
       <div class="target" id="target-local">—</div>
       <div class="kv"><span>在途 / 上限</span><b id="inflight-local">—</b></div>
-      <div class="bar local"><i id="bar-local"></i></div>
-      <div class="kv"><span>均延迟</span><b id="lat-local">—</b></div>
+      <div class="bar"><i id="bar-local"></i></div>
+      <div class="kv"><span>延迟</span><b id="lat-local">—</b></div>
       <div class="kv"><span>错误率</span><b id="err-local">—</b></div>
-      <div class="kv"><span>累计请求</span><b id="req-local">—</b></div>
+      <div class="kv"><span>请求</span><b id="req-local">—</b></div>
       <div class="kv"><span>流量</span><b id="bytes-local">—</b></div>
     </div>
 
     <div class="card" id="card-api">
-      <h3><span class="dot" id="dot-api"></span>接口模型<span class="tag" id="tag-api" style="display:none">默认</span></h3>
+      <h3><span class="dot" id="dot-api"></span>接口<span class="badge" id="tag-api" style="display:none">默认</span></h3>
       <div class="target" id="target-api">—</div>
       <div class="kv"><span>在途 / 上限</span><b id="inflight-api">—</b></div>
-      <div class="bar api"><i id="bar-api"></i></div>
-      <div class="kv"><span>均延迟</span><b id="lat-api">—</b></div>
+      <div class="bar"><i id="bar-api"></i></div>
+      <div class="kv"><span>延迟</span><b id="lat-api">—</b></div>
       <div class="kv"><span>错误率</span><b id="err-api">—</b></div>
-      <div class="kv"><span>累计请求</span><b id="req-api">—</b></div>
+      <div class="kv"><span>请求</span><b id="req-api">—</b></div>
       <div class="kv"><span>流量</span><b id="bytes-api">—</b></div>
     </div>
 
     <div class="card" id="card-host">
-      <h3><span class="dot ok"></span>本机与网关</h3>
+      <h3><span class="dot ok"></span>本机</h3>
+      <div class="target" id="host-target">127.0.0.1</div>
       <div class="kv"><span>可用内存</span><b id="mem">—</b></div>
-      <div class="kv"><span>系统负载</span><b id="load">—</b></div>
-      <div class="kv"><span>监听端口</span><b id="port">—</b></div>
-      <div class="kv"><span>最近 1 分钟</span><b id="rpm">—</b></div>
-      <div class="kv"><span>排队中</span><b id="queued">—</b></div>
+      <div class="kv"><span>负载</span><b id="load">—</b></div>
+      <div class="kv"><span>端口</span><b id="port">—</b></div>
+      <div class="kv"><span>每分钟</span><b id="rpm">—</b></div>
+      <div class="kv"><span>排队</span><b id="queued">—</b></div>
       <div class="kv"><span>接口密钥</span><b id="key">—</b></div>
     </div>
-  </section>
+  </div>
 
-  <section class="panel">
-    <div class="panel-head">
-      <span>面板实时状态（/api/system + /api/state）</span>
-      <span id="pi-stamp">—</span>
-    </div>
-    <div class="sub">模型与配置</div>
+  <section>
+    <div class="head"><span>面板状态</span><span id="pi-stamp">—</span></div>
     <div class="grid2">
-      <div class="kv"><span>面板模型模式</span><b id="pi-mode">—</b></div>
-      <div class="kv"><span>模型名</span><b id="pi-model">—</b></div>
+      <div class="kv"><span>模式</span><b id="pi-mode">—</b></div>
+      <div class="kv"><span>模型</span><b id="pi-model">—</b></div>
       <div class="kv"><span>模型服务</span><b id="pi-up">—</b></div>
       <div class="kv"><span>并行 / 槽位</span><b id="pi-par">—</b></div>
       <div class="kv"><span>上下文</span><b id="pi-ctx">—</b></div>
-      <div class="kv"><span>工具数</span><b id="pi-tools">—</b></div>
-      <div class="kv"><span>提示词 tokens</span><b id="pi-ptok">—</b></div>
-      <div class="kv"><span>在跑任务</span><b id="pi-running">—</b></div>
+      <div class="kv"><span>工具</span><b id="pi-tools">—</b></div>
+      <div class="kv"><span>提示词</span><b id="pi-ptok">—</b></div>
+      <div class="kv"><span>在跑</span><b id="pi-running">—</b></div>
       <div class="kv"><span>管理员</span><b id="pi-admin">—</b></div>
-      <div class="kv"><span>接口密钥</span><b id="pi-key">—</b></div>
-    </div>
-    <div class="sub">任务与用量</div>
-    <div class="grid2">
-      <div class="kv"><span>任务状态</span><b id="pi-task">—</b></div>
-      <div class="kv"><span>当前步骤</span><b id="pi-step">—</b></div>
+      <div class="kv wide"><span>任务</span><b id="pi-task">—</b></div>
+      <div class="kv"><span>步骤</span><b id="pi-step">—</b></div>
       <div class="kv"><span>已用时</span><b id="pi-elapsed">—</b></div>
       <div class="kv"><span>累计请求</span><b id="pi-reqs">—</b></div>
       <div class="kv"><span>累计 tokens</span><b id="pi-tok">—</b></div>
       <div class="kv"><span>入 / 出</span><b id="pi-io">—</b></div>
-      <div class="kv"><span>累计花费</span><b id="pi-cost">—</b></div>
+      <div class="kv"><span>花费</span><b id="pi-cost">—</b></div>
     </div>
   </section>
 
-  <section class="panel">
-    <div class="panel-head">
-      <span>延迟趋势（EWMA，最近 30 分钟）</span>
-      <span id="chart-max">—</span>
-    </div>
+  <section>
+    <div class="head"><span>延迟（EWMA，近 30 分钟）</span><span id="chart-max">—</span></div>
     <canvas id="lat"></canvas>
     <div class="legend">
-      <span class="p lg" id="lg-panel"><i></i>面板</span>
-      <span class="l lg" id="lg-local"><i></i>本地</span>
-      <span class="a lg" id="lg-api"><i></i>接口</span>
+      <span class="p" id="lg-panel"><i></i>面板</span>
+      <span class="l" id="lg-local"><i></i>本地</span>
+      <span class="a" id="lg-api"><i></i>接口</span>
     </div>
   </section>
 
-  <section class="panel">
-    <div class="panel-head"><span>实时请求</span><span id="log-info">—</span></div>
-    <div class="logwrap">
-      <table>
-        <thead><tr><th>时间</th><th>通道</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th></tr></thead>
-        <tbody id="log"></tbody>
-      </table>
-    </div>
+  <section>
+    <div class="head"><span>请求</span><span id="log-info">—</span></div>
+    <table>
+      <thead><tr><th>时间</th><th>通道</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
   </section>
 
-  <footer>数据来自 /__gateway/stats · 每 2 秒刷新 · 面板状态取 /api/state · 仅本机可访问</footer>
+  <footer>数据取自 /__gateway/stats（2 秒）· 面板状态取自 /api/system 与 /api/state · 仅本机</footer>
 </div>
 
 <script>
 (function(){
-  var state = { stats: null, panel: null, hist: [], log: [] };
+  var data = { hist: [] };
 
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
@@ -219,89 +190,85 @@
     if (n >= 1024) return (n/1024).toFixed(1) + ' KB';
     return n + ' B';
   }
-  function secs(n){
-    n = Math.round(n || 0);
-    var h = Math.floor(n/3600), m = Math.floor((n%3600)/60), s = n%60;
-    return (h ? h + 'h ' : '') + (h || m ? m + 'm ' : '') + s + 's';
-  }
-  function setDot(id, ok){ var e = $(id); if (!e) return; e.className = 'dot' + (ok ? ' ok' : ''); }
   function num(n){
     if (n == null) return '—';
     n = Number(n);
     if (n >= 1000000) return (n/1000000).toFixed(2) + 'M';
     return n.toLocaleString();
   }
+  function secs(n){
+    n = Math.round(n || 0);
+    var h = Math.floor(n/3600), m = Math.floor((n%3600)/60), s = n%60;
+    return (h ? h + 'h' : '') + (h || m ? m + 'm' : '') + s + 's';
+  }
+  function dot(id, ok){ var e = $(id); if (e) e.className = 'dot' + (ok ? ' ok' : ''); }
 
-  var NAMES = ['panel','local','api'];
+  var NAMES = ['panel', 'local', 'api'];
 
   function renderStats(s){
-    state.stats = s;
-    var route = s.modelMode === 'api' ? '默认走接口' : '默认走本地';
-    $('route').textContent = route + '（/v1/*）';
-    $('route').className = 'pill ' + (s.modelMode === 'api' ? 'api' : 'local');
+    $('route').textContent = s.modelMode === 'api' ? '默认 /v1 → 接口' : '默认 /v1 → 本地';
+    $('route').className = 'tag' + (s.modelMode === 'api' ? ' warn' : '');
     $('uptime').textContent = '运行 ' + secs(s.gateway.uptimeSec);
     $('stamp').textContent = s.gateway.now;
     $('mem').textContent = mb(s.host.freeMB) + ' / ' + mb(s.host.totalMB);
     $('load').textContent = s.host.load1;
     $('port').textContent = s.gateway.port;
-    $('rpm').textContent = s.window ? s.window.rpm + ' 次' : '—';
+    $('rpm').textContent = s.window ? s.window.rpm : '—';
     $('key').textContent = s.apiKeyLoaded ? '已加载' : '缺失';
+    $('host-target').textContent = '127.0.0.1:' + s.gateway.port;
 
     var queued = 0;
     NAMES.forEach(function(name){
       var b = s.backends[name];
       if (!b) return;
       queued += b.queued || 0;
-      setDot('dot-' + name, b.alive);
-      $('target-' + name).textContent = b.target + (b.model ? ' · ' + b.model : '')
-        + (b.breaker ? ' · 熔断中' : '');
+      dot('dot-' + name, b.alive);
+      $('target-' + name).textContent = b.target + (b.model && name !== 'panel' ? ' · ' + b.model : '')
+        + (b.breaker ? ' · 熔断' : '');
       $('inflight-' + name).textContent = b.inflight + ' / ' + b.limit;
       $('bar-' + name).style.width = Math.min(100, (b.inflight / Math.max(1, b.limit)) * 100) + '%';
-      $('lat-' + name).textContent = (b.ewmaMs == null ? '—' : b.ewmaMs + ' ms');
-      var errEl = $('err-' + name);
-      errEl.textContent = (b.errRate * 100).toFixed(1) + '%';
-      errEl.style.color = b.errRate >= 0.3 ? 'var(--red)' : (b.errRate > 0 ? 'var(--amber)' : 'var(--green)');
+      $('lat-' + name).textContent = b.ewmaMs == null ? '—' : b.ewmaMs + ' ms';
+      var e = $('err-' + name);
+      e.textContent = (b.errRate * 100).toFixed(1) + '%';
+      e.style.color = b.errRate >= 0.3 ? 'var(--err)' : (b.errRate > 0 ? 'var(--warn)' : 'var(--dim)');
       $('req-' + name).textContent = num(b.totalReq);
       $('bytes-' + name).textContent = kb(b.bytesIn || 0);
       if (name !== 'panel') {
-        var card = $('card-' + name), tag = $('tag-' + name);
-        card.className = 'card' + (b.active ? ' is-active' : '');
-        tag.style.display = b.active ? '' : 'none';
+        $('card-' + name).className = 'card' + (b.active ? ' on' : '');
+        $('tag-' + name).style.display = b.active ? '' : 'none';
       }
     });
-    $('queued').textContent = queued + ' 个';
-    $('alive').textContent = '网关在线';
+    $('queued').textContent = queued;
+    $('alive').textContent = '在线';
+    $('alive').className = 'tag on';
   }
 
-  // 面板自己的状态：模型/配置走 /api/system，任务进度和用量走 /api/state
-  var PI_KEYS = ['pi-mode','pi-model','pi-up','pi-par','pi-ctx','pi-tools','pi-ptok','pi-running','pi-admin','pi-key'];
-  function clearPanel(msg){
-    PI_KEYS.concat(['pi-task','pi-step','pi-elapsed','pi-reqs','pi-tok','pi-io','pi-cost'])
+  function clearPanel(){
+    ['pi-mode','pi-model','pi-up','pi-par','pi-ctx','pi-tools','pi-ptok','pi-running','pi-admin',
+     'pi-task','pi-step','pi-elapsed','pi-reqs','pi-tok','pi-io','pi-cost']
       .forEach(function(id){ var e = $(id); if (e) e.textContent = '—'; });
-    $('pi-stamp').textContent = msg || '面板未连接（8090 没起？）';
+    $('pi-stamp').textContent = '面板未连接';
   }
 
-  function renderPanelSys(p){
+  function renderSys(p){
     if (!p || p.modelMode === undefined) { clearPanel(); return; }
-    $('pi-mode').textContent = (p.modelMode === 'api' ? '接口模式' : '本地模式');
+    $('pi-mode').textContent = p.modelMode === 'api' ? '接口' : '本地';
     $('pi-model').textContent = p.modeLabel || '—';
-    var upEl = $('pi-up');
-    upEl.textContent = p.modelUp ? '已连接' : '未启动';
-    upEl.style.color = p.modelUp ? 'var(--green)' : (p.modelMode === 'api' ? 'var(--orange)' : 'var(--red)');
+    $('pi-up').textContent = p.modelUp ? '已连接' : '未启动';
+    $('pi-up').style.color = p.modelUp ? 'var(--ok)' : 'var(--err)';
     $('pi-par').textContent = (p.parallel || 0) + ' 路 / ' + (p.slotsReady || 0) + ' 槽';
     $('pi-ctx').textContent = num(p.context) + ' / 槽 ' + num(p.contextPerSlot);
-    $('pi-tools').textContent = (p.toolCount || 0) + ' 个 · ' + num(p.toolTokens) + ' tok';
+    $('pi-tools').textContent = (p.toolCount || 0) + ' 个';
     $('pi-ptok').textContent = num(p.promptTokens) + ' tok';
-    $('pi-running').textContent = (p.running || 0) + ' 个';
+    $('pi-running').textContent = (p.running || 0);
     $('pi-admin').textContent = p.isAdmin ? '是' : '否';
-    $('pi-key').textContent = p.apiHasKey ? '已配置' : '未配置';
     $('pi-stamp').textContent = '更新于 ' + new Date().toLocaleTimeString();
   }
 
-  function renderPanelState(s){
+  function renderState(s){
     if (!s || s.status === undefined) return;
     var st = { idle: '空闲', running: '在跑', done: '完成', error: '出错', paused: '暂停' }[s.status] || s.status;
-    $('pi-task').textContent = st + (s.task ? '：' + String(s.task).slice(0, 28) + (String(s.task).length > 28 ? '…' : '') : '');
+    $('pi-task').textContent = st + (s.task ? ' · ' + String(s.task).slice(0, 24) : '');
     $('pi-step').textContent = (s.step || 0) + ' / ' + (s.maxSteps || 0);
     $('pi-elapsed').textContent = s.elapsed ? secs(s.elapsed) : '—';
     var u = s.usage || {};
@@ -312,95 +279,80 @@
   }
 
   function renderHist(d){
-    state.hist = d.points || [];
-    $('chart-max').textContent = state.hist.length + ' 个采样点';
-    drawChart();
+    data.hist = d.points || [];
+    $('chart-max').textContent = data.hist.length + ' 点';
+    drawChart(); syncLegend();
   }
 
   function drawChart(){
     var c = $('lat');
     var dpr = window.devicePixelRatio || 1;
-    var w = c.clientWidth, h = c.clientHeight || 190;
+    var w = c.clientWidth, h = c.clientHeight || 180;
     if (c.width !== Math.round(w*dpr)) { c.width = Math.round(w*dpr); c.height = Math.round(h*dpr); }
     var g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
-    var padTop = 18, padBottom = 16;
-    var pts = state.hist;
+    var padTop = 8, padBottom = 8, padLeft = 40;
+    var pts = data.hist;
     var max = 50;
     pts.forEach(function(p){ max = Math.max(max, p.panelMs || 0, p.localMs || 0, p.apiMs || 0); });
-    max = Math.ceil(max * 1.2 / 10) * 10;
+    max = Math.ceil(max * 1.15 / 10) * 10;
 
-    g.strokeStyle = 'rgba(255,255,255,.07)';
-    g.lineWidth = 1;
+    g.strokeStyle = '#1e1e22'; g.lineWidth = 1;
     for (var i = 0; i <= 4; i++) {
       var y = padTop + (h - padTop - padBottom) * i / 4;
-      g.beginPath(); g.moveTo(34, y); g.lineTo(w, y); g.stroke();
-      g.fillStyle = 'rgba(139,152,176,.7)';
-      g.font = '11px system-ui';
-      g.fillText(Math.round(max * (1 - i/4)) + ' ms', 0, y + 3);
+      g.beginPath(); g.moveTo(padLeft, y); g.lineTo(w - 4, y); g.stroke();
+      g.fillStyle = '#6f6f78'; g.font = '10.5px ui-monospace,Consolas,monospace';
+      g.fillText(Math.round(max * (1 - i/4)) + 'ms', 0, y + 3);
     }
     if (pts.length < 2) {
-      g.fillStyle = 'rgba(139,152,176,.6)';
-      g.font = '12px system-ui';
-      g.fillText('采样中…（每 10 秒一个点）', 40, h / 2);
+      g.fillStyle = '#6f6f78'; g.font = '11.5px system-ui';
+      g.fillText('采样中（10 秒一点）', padLeft + 6, h / 2);
       return;
     }
 
-    function series(key){
-      var arr = [];
-      for (var k = 0; k < pts.length; k++) {
-        var v = pts[k][key];
-        var x = 34 + (k / (pts.length - 1)) * (w - 40);
-        var y = padTop + (h - padTop - padBottom) * (1 - Math.min(1, (v || 0) / max));
-        if (v == null) { arr.push(null); } else { arr.push({ x: x, y: y, v: v }); }
-      }
-      return arr;
-    }
-
-    function draw(seq, stroke, fill){
+    function line(key, color){
       var run = [];
       function flush(){
         if (run.length > 1) {
           g.beginPath();
-          g.moveTo(run[0].x, h - padBottom);
-          run.forEach(function(p){ g.lineTo(p.x, p.y); });
-          g.lineTo(run[run.length - 1].x, h - padBottom);
-          g.closePath();
-          g.fillStyle = fill;
-          g.fill();
-        }
-        if (run.length) {
-          g.beginPath();
           run.forEach(function(p, i){ if (i === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y); });
-          g.strokeStyle = stroke; g.lineWidth = 2.2; g.stroke();
-          var last = run[run.length - 1];
-          g.beginPath(); g.arc(last.x, last.y, 3, 0, Math.PI * 2);
-          g.fillStyle = stroke; g.fill();
+          g.strokeStyle = color; g.lineWidth = 1.6; g.stroke();
         }
         run = [];
       }
-      seq.forEach(function(p){ if (p) run.push(p); else flush(); });
+      for (var k = 0; k < pts.length; k++) {
+        var v = pts[k][key];
+        if (v == null) { flush(); continue; }
+        run.push({
+          x: padLeft + (k / (pts.length - 1)) * (w - padLeft - 4),
+          y: padTop + (h - padTop - padBottom) * (1 - Math.min(1, v / max))
+        });
+      }
       flush();
     }
+    line('panelMs', '#5b8def');
+    line('localMs', '#8f8f99');
+    line('apiMs', '#d29922');
 
-    draw(series('panelMs'), 'rgba(110,168,254,.95)', 'rgba(110,168,254,.10)');
-    draw(series('localMs'), 'rgba(179,157,219,.95)', 'rgba(179,157,219,.08)');
-    draw(series('apiMs'), 'rgba(255,166,87,.95)', 'rgba(255,166,87,.07)');
-
-    // 右上角标当前值（三行，别挤在一行）
-    g.font = '12px system-ui';
+    g.font = '11px ui-monospace,Consolas,monospace';
     var cur = pts[pts.length - 1];
-    var labels = [
-      ['面板', cur.panelMs, 'rgba(110,168,254,.95)'],
-      ['本地', cur.localMs, 'rgba(179,157,219,.95)'],
-      ['接口', cur.apiMs, 'rgba(255,166,87,.95)']
-    ];
-    labels.forEach(function(t, idx){
-      g.fillStyle = t[2];
-      var txt = t[0] + ' ' + (t[1] == null ? '—' : Math.round(t[1]) + 'ms');
-      g.fillText(txt, w - g.measureText(txt).width - 6, 12 + idx * 15);
+    var rows = [['panel', cur.panelMs, '#5b8def'], ['local', cur.localMs, '#8f8f99'], ['api', cur.apiMs, '#d29922']];
+    rows.forEach(function(r, idx){
+      g.fillStyle = r[2];
+      var t = r[0] + ' ' + (r[1] == null ? '—' : Math.round(r[1]) + 'ms');
+      g.fillText(t, w - g.measureText(t).width - 4, 12 + idx * 13);
+    });
+  }
+
+  function syncLegend(){
+    var last = data.hist[data.hist.length - 1];
+    var map = { panel: 'panelMs', local: 'localMs', api: 'apiMs' };
+    Object.keys(map).forEach(function(n){
+      var el = $('lg-' + n);
+      var has = last && last[map[n]] != null;
+      el.className = (el.className.replace(' off', '')) + (has ? '' : ' off');
     });
   }
 
@@ -408,68 +360,44 @@
     var tb = $('log');
     var reqs = lines.filter(function(l){ return l.ev === 'req'; });
     if (!reqs.length) {
-      tb.innerHTML = '<tr><td colspan="6" class="c0">还没有请求</td></tr>';
-      $('log-info').textContent = '最近 0 条';
+      tb.innerHTML = '<tr><td colspan="6" class="c0">没有请求</td></tr>';
+      $('log-info').textContent = '0 条';
       return;
     }
     tb.innerHTML = reqs.slice().reverse().map(function(l){
-      var cls = l.code >= 500 ? 'c4' : (l.code >= 400 ? 'c3' : (l.code >= 200 ? 'c2' : 'c0'));
+      var cls = l.code >= 500 ? 'c4' : (l.code >= 400 ? 'c3' : 'c2');
       var ch = l.backend === 'api' ? '接口' : (l.backend === 'local' ? '本地' : '面板');
       return '<tr>' +
         '<td class="c0">' + esc((l.t || '').slice(11)) + '</td>' +
-        '<td>' + esc(ch) + '</td>' +
+        '<td class="c0">' + esc(ch) + '</td>' +
         '<td class="c0">' + esc(l.m || '—') + '</td>' +
         '<td class="path">' + esc(l.path || '—') + '</td>' +
         '<td class="' + cls + '">' + esc(l.code == null ? '—' : l.code) + '</td>' +
-        '<td>' + esc(l.ms == null ? '—' : l.ms) + ' ms</td>' +
+        '<td class="c0">' + esc(l.ms == null ? '—' : l.ms + 'ms') + '</td>' +
         '</tr>';
     }).join('');
-    $('log-info').textContent = '最近 ' + reqs.length + ' 条';
-  }
-
-  // 哪条线现在有数据 → 图例亮起来
-  function syncLegend(){
-    var last = state.hist[state.hist.length - 1];
-    var map = { panel: 'panelMs', local: 'localMs', api: 'apiMs' };
-    Object.keys(map).forEach(function(n){
-      var el = $('lg-' + n);
-      var has = last && last[map[n]] != null;
-      el.className = el.className.replace(' off', '') + (has ? '' : ' off');
-    });
+    $('log-info').textContent = reqs.length + ' 条';
   }
 
   function get(url){
     return fetch(url, { cache: 'no-store' }).then(function(r){ return r.json(); }).catch(function(){ return null; });
   }
 
-  var tStats = 0, tHist = 0, tLog = 0, tSys = 0, tState = 0;
+  var t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0;
   function tick(){
     if (document.hidden) { setTimeout(tick, 2000); return; }
     var now = Date.now();
-    if (now - tStats >= 2000) {
-      tStats = now;
+    if (now - t1 >= 2000) {
+      t1 = now;
       get('/__gateway/stats').then(function(s){
-        if (s && s.ok) { renderStats(s); $('alive').className = 'pill on'; }
-        else { $('alive').className = 'pill'; $('alive').textContent = '网关无响应'; }
+        if (s && s.ok) renderStats(s);
+        else { $('alive').textContent = '无响应'; $('alive').className = 'tag'; }
       });
     }
-    // /api/system 要跑 CIM + 探模型，面板自己也缓存 2 秒，这里 5 秒一次别压它
-    if (now - tSys >= 5000) {
-      tSys = now;
-      get('/api/system').then(function(p){ renderPanelSys(p); });
-    }
-    if (now - tState >= 2500) {
-      tState = now;
-      get('/api/state').then(function(s){ renderPanelState(s); });
-    }
-    if (now - tHist >= 10000) {
-      tHist = now;
-      get('/__gateway/history').then(function(d){ if (d && d.ok) { renderHist(d); syncLegend(); } });
-    }
-    if (now - tLog >= 5000) {
-      tLog = now;
-      get('/__gateway/log?n=30').then(function(d){ if (d && d.ok) renderLog(d.lines); });
-    }
+    if (now - t4 >= 5000) { t4 = now; get('/api/system').then(renderSys); }
+    if (now - t5 >= 2500) { t5 = now; get('/api/state').then(renderState); }
+    if (now - t2 >= 10000) { t2 = now; get('/__gateway/history').then(function(d){ if (d && d.ok) renderHist(d); }); }
+    if (now - t3 >= 5000) { t3 = now; get('/__gateway/log?n=30').then(function(d){ if (d && d.ok) renderLog(d.lines); }); }
     setTimeout(tick, 1000);
   }
 
