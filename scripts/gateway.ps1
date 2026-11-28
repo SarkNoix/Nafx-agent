@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 #  Nafx 网关启动器（80 端口 · 负载均衡 · 监控）
 #
 #  对应脚本：scripts\gateway.js（Node 写的转发 + 限流 + 指标）
@@ -10,15 +10,18 @@
 #    4) PID 写进 logs\gateway.pid，-Stop 用它来收
 #
 #  用法：
-#    powershell -File scripts\gateway.ps1             # 后台启动（默认）
+#    powershell -File scripts\gateway.ps1             # 后台启动（默认，只听 127.0.0.1）
 #    powershell -File scripts\gateway.ps1 -Status     # 看状态 + 指标
 #    powershell -File scripts\gateway.ps1 -Stop       # 停掉
 #    powershell -File scripts\gateway.ps1 -Foreground # 前台跑（调试看日志）
 #    powershell -File scripts\gateway.ps1 -Port 8088  # 换端口
+#    powershell -File scripts\gateway.ps1 -Bind 0.0.0.0 -Token <一长串>   # 对外（必须带 token）
 # ============================================================
 
 param(
     [int]$Port = 80,
+    [string]$Bind = '127.0.0.1',
+    [string]$Token = $env:NFX_GATEWAY_TOKEN,
     [switch]$Stop,
     [switch]$Status,
     [switch]$Foreground,
@@ -111,6 +114,11 @@ if ($Stop) {
 if (-not (Test-Path $Node)) { throw "找不到 node：$Node" }
 if (-not (Test-Path $GwJs)) { throw "找不到 gateway.js：$GwJs" }
 
+$publicBind = -not ($Bind -in @('127.0.0.1', 'localhost', '::1'))
+if ($publicBind -and -not $Token) {
+    throw "要把网关绑到 $Bind（局域网可达）必须同时给 -Token。只想本机用就别加 -Bind，默认就是 127.0.0.1。"
+}
+
 if ($Port -lt 1024 -and -not (Test-IsAdmin)) {
     throw "端口 $Port 是系统端口，需要管理员权限。请用「以管理员身份运行」打开 PowerShell 再执行。"
 }
@@ -130,13 +138,16 @@ if (Test-PortUp -P $Port -Ms 500) {
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Root 'logs') | Out-Null
 
+$gwArgs = @($GwJs, '--port', "$Port", '--bind', $Bind)
+if ($Token) { $gwArgs += @('--token', $Token) }
+
 if ($Foreground) {
-    "前台运行网关，Ctrl+C 结束（端口 $Port）"
-    & $Node $GwJs --port $Port
+    "前台运行网关，Ctrl+C 结束（$Bind`:$Port）"
+    & $Node @gwArgs
     return
 }
 
-$proc = Start-Process -FilePath $Node -ArgumentList @($GwJs, '--port', "$Port") `
+$proc = Start-Process -FilePath $Node -ArgumentList $gwArgs `
     -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog
 
@@ -150,7 +161,8 @@ for ($i = 0; $i -lt 40; $i++) {
 }
 
 if ($up) {
-    "网关已启动：http://127.0.0.1:$Port  pid=$($proc.Id)"
+    "网关已启动：http://$(if ($publicBind) { $Bind } else { '127.0.0.1' }):$Port  pid=$($proc.Id)"
+    if ($publicBind) { "  对外绑定 $Bind · 已要求 token（浏览器首次访问需带 ?token=...）" }
     $st = Get-Stats
     if ($st) {
         # 两条模型通道同时在岗，modelMode 只决定 /v1/* 默认走哪条

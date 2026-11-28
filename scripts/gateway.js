@@ -20,9 +20,11 @@
  * 队列排太久 → 503；客户端提前断开 → 中止上游请求，不泄漏连接。
  *
  * 用法：
- *   node scripts/gateway.js                 # 监听 0.0.0.0:80
- *   node scripts/gateway.js --port 8088     # 换端口调试
- *   node scripts/gateway.js --dry           # 只打印路由表，不监听
+ *   node scripts/gateway.js                        # 监听 127.0.0.1:80（只本机可达）
+ *   node scripts/gateway.js --port 8088            # 换端口调试
+ *   node scripts/gateway.js --bind 0.0.0.0         # 局域网可达（必须同时给 --token，否则拒绝启动）
+ *   node scripts/gateway.js --bind 192.168.1.5 --token <一长串>   # 只绑某张网卡，带鉴权
+ *   node scripts/gateway.js --dry                  # 只打印路由表，不监听
  *
  * 常用接口（仅本机可访问）：
  *   GET /__gateway/health   存活
@@ -54,7 +56,10 @@ const LOG_MAX_BYTES = 8 * 1024 * 1024;
 
 const CONFIG = {
   port: parseInt(argOf('port', process.env.NFX_GATEWAY_PORT || '80'), 10),
-  bind: argOf('bind', '0.0.0.0'),
+  // 默认只听本机：网关主代理没有登录态，一绑到 0.0.0.0 就是同网段谁都能投任务。
+  // 真要对外，必须显式 --bind 0.0.0.0 并且带上 --token（启动时强校验，见文件末尾）。
+  bind: argOf('bind', '127.0.0.1'),
+  token: argOf('token', process.env.NFX_GATEWAY_TOKEN || ''),
   dry: process.argv.includes('--dry'),
   panel: { host: '127.0.0.1', port: 8090, limit: 24, max: 24, slowMs: 1200, ewmAlpha: 0.3 },
   // 本地 llama：单进程 + 槽位有限，闸门收得比较紧
@@ -62,6 +67,10 @@ const CONFIG = {
   // 外部接口：延迟天生高（一次对话 1~2 秒），阈值放宽，并发可以比本地高
   api: { limit: 8, max: 16, slowMs: 3500, ewmAlpha: 0.2 },
   queueMax: 40,
+  // 日志上限：8 MB × 5 份最多 48 MB（原来只留 1 份 .1，滚两次就把历史冲掉了；
+  // 而且每次写入都 stat 一次，每秒几十条请求时等于每秒几十次磁盘 IO）
+  logMaxBytes: LOG_MAX_BYTES,
+  logKeep: 5,
   queueWaitMs: { panel: 8000, local: 20000, api: 30000 },
   proxyTimeoutMs: { panel: 30000, local: 120000, api: 180000 },
   healthIntervalMs: 5000,
@@ -185,6 +194,7 @@ function mkBackend(name, cfg) {
     alive: false,
     lastCheckAt: 0,
     breakerUntil: 0,
+    breakerJustClosed: false,
     lastError: '',
     queue: [],
   };
@@ -202,27 +212,46 @@ function ensureDir(p) {
   try { fs.mkdirSync(p, { recursive: true }); } catch { }
 }
 
+// 轮转：gateway.jsonl → .1 → .2 … .N（N = logKeep），最老的一份直接删。
+// 只在「写这一行会越界」时才轮转一次，平时只跟内存里的字节数比，不 stat。
+let LOG_BYTES = -1;
+
 function rotateIfNeeded(file) {
+  const keep = Math.max(1, CONFIG.logKeep | 0);
   try {
-    const st = fs.statSync(file);
-    if (st.size > LOG_MAX_BYTES) {
-      fs.renameSync(file, file + '.1');
+    for (let i = keep - 1; i >= 1; i--) {
+      const from = file + '.' + i;
+      if (fs.existsSync(from)) {
+        try { fs.renameSync(from, file + '.' + (i + 1)); } catch { }
+      }
     }
+    if (fs.existsSync(file)) fs.renameSync(file, file + '.1');
   } catch { }
+  LOG_BYTES = 0;
 }
 
 function logLine(obj) {
-  const line = JSON.stringify(obj);
+  const line = JSON.stringify(obj) + '\n';
   ensureDir(LOG_DIR);
-  rotateIfNeeded(LOG_FILE);
-  fs.appendFile(LOG_FILE, line + '\n', () => { });
-  if (process.env.NFX_GATEWAY_ECHO === '1') console.log(line);
+  if (LOG_BYTES < 0) {
+    try { LOG_BYTES = fs.statSync(LOG_FILE).size; } catch { LOG_BYTES = 0; }
+  }
+  if (LOG_BYTES + line.length > CONFIG.logMaxBytes) rotateIfNeeded(LOG_FILE);
+  LOG_BYTES += line.length;
+  fs.appendFile(LOG_FILE, line, () => { });
+  if (process.env.NFX_GATEWAY_ECHO === '1') console.log(line.trim());
 }
 
 // ---------------- 自适应限流 ----------------
 
 function currentLimit(b) {
   return Math.max(1, b.limit);
+}
+
+// 刚熔断完的那一轮，恢复的下限：熔断会把上限压到 1，之后要爬好几分钟才让人用；
+// 而限流本身不解决下游挂掉的问题（那是熔断管的事），太狠只会自己卡自己。
+function openFloor(b) {
+  return Math.max(1, Math.floor(b.max * 0.25));
 }
 
 function noteLatency(b, ms) {
@@ -243,8 +272,14 @@ function adapt() {
       b.breakerUntil = Date.now() + CONFIG.breakerMs;
       b.limit = 1;
       b.healthyStreak = 0;
+      b.breakerJustClosed = false;
       logLine({ t: nowStr(), ev: 'breaker', backend: b.name, errRate: round(errRate, 3), ms: CONFIG.breakerMs });
     } else if (b.ewmaMs !== null && b.ewmaMs > b.slowMs * CONFIG.slowRatioDown) {
+      // 熔断刚结束的那一轮：从熔断留下的 1 恢复到一个能用的下限，再按慢样本收敛
+      if (b.breakerJustClosed) {
+        b.breakerJustClosed = false;
+        b.limit = Math.max(b.limit, openFloor(b));
+      }
       b.healthyStreak = 0;
       const next = Math.max(floor, Math.floor(b.limit * 0.7));
       if (next !== b.limit) {
@@ -256,6 +291,10 @@ function adapt() {
       // 这 4 分钟里所有请求都在排队，等于自己把自己限死。现在连续 2 个
       // 采样都健康就 ×1.5，约 1 分钟回到上限。
       b.healthyStreak = (b.healthyStreak || 0) + 1;
+      if (b.breakerJustClosed) {
+        b.breakerJustClosed = false;
+        b.limit = Math.max(b.limit, openFloor(b));
+      }
       if (b.healthyStreak >= 2 && b.limit < b.max) {
         const next = Math.min(b.max, Math.ceil(b.limit * 1.5));
         logLine({ t: nowStr(), ev: 'limit-up', backend: b.name, from: b.limit, to: next, ewma: Math.round(b.ewmaMs) });
@@ -263,6 +302,10 @@ function adapt() {
       }
     } else {
       b.healthyStreak = 0;
+      if (b.breakerJustClosed) {
+        b.breakerJustClosed = false;
+        b.limit = Math.max(b.limit, openFloor(b));
+      }
     }
     b.windowReq = 0;
     b.windowErr = 0;
@@ -475,6 +518,23 @@ function isLoopback(req) {
   return ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1';
 }
 
+// 监听地址是不是只听本机（绑 0.0.0.0 / :: / 真实网卡都算对外）
+function isPublicBind(bind) {
+  const b = String(bind || '').trim().toLowerCase();
+  return !(b === '127.0.0.1' || b === 'localhost' || b === '::1');
+}
+
+// 给了 token 就要求每个请求带上（本机管理端点不收口，控制台还要用）。
+// 接受两种带法：Authorization: Bearer <token>（给模型接口调用方），
+// 或 cookie nafx_gw=<token>（浏览器打开一次 /?token=xxx 就种下，之后页面内请求自动带上）。
+function tokenOk(req) {
+  if (!CONFIG.token) return true;
+  const auth = String(req.headers.authorization || '');
+  if (auth === 'Bearer ' + CONFIG.token) return true;
+  const cookie = String(req.headers.cookie || '');
+  return cookie.split(';').some((c) => c.trim() === 'nafx_gw=' + CONFIG.token);
+}
+
 function forward(item, b) {
   const { req, res, pathname } = item;
   const t0 = Date.now();
@@ -490,6 +550,11 @@ function forward(item, b) {
   if (b.name === 'api' && runtime.apiKey && !headers.authorization && isLoopback(req)) {
     headers.authorization = 'Bearer ' + runtime.apiKey;
   }
+  // 网关自己的 token 只在网关这一层认，不能顺手转发给后端（否则面板日志、agent 的
+  // run_*.txt、接口服务商的请求头里都会留下它）。带了 token 起来时，cookie 只在本机
+  // 实现里放过一次，转发前一律剥掉。
+  delete headers.cookie;
+  if (CONFIG.token && headers.authorization === 'Bearer ' + CONFIG.token) delete headers.authorization;
 
   const proxyReq = mod.request({
     host: m ? m.host : b.host,
@@ -617,6 +682,25 @@ const HISTORY_MAX = 1080;
 function handle(req, res) {
   const url = req.url || '/';
   const pathname = url.split('?')[0];
+
+  // 带 token 起来时，所有请求先过鉴权。
+  // 例外只有一条：/?token=<token> 用来把 token 种成 cookie，然后跳到干净地址。
+  // /health 故意不例外 —— 只靠它做探活的，说明还没配 token，别对外开。
+  if (CONFIG.token && !tokenOk(req)) {
+    const q = (url.split('?')[1] || '');
+    const tok = (q.match(/(?:^|&)token=([^&]*)/) || [])[1];
+    if (tok && decodeURIComponent(tok) === CONFIG.token) {
+      res.writeHead(302, {
+        'Set-Cookie': 'nafx_gw=' + CONFIG.token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000',
+        'Location': '/',
+        'Cache-Control': 'no-store',
+      });
+      res.end();
+      return;
+    }
+    replyJson(res, 401, { ok: false, error: 'token_required' });
+    return;
+  }
 
   // 管理接口：只允许本机
   const isMgmt = pathname === '/__gateway' || pathname.startsWith('/__gateway/');
@@ -779,8 +863,18 @@ function sampleLoop() {
 
 // ---------------- 启动 ----------------
 
+// 对外监听必须有 token —— 否则同网段任何设备都能点面板、投任务、走本机的 key。
+if (isPublicBind(CONFIG.bind) && !CONFIG.token) {
+  console.error('拒绝启动：--bind ' + CONFIG.bind + ' 会把网关暴露到局域网，但没给 --token。');
+  console.error('  只想本机用：node scripts/gateway.js            （默认 127.0.0.1）');
+  console.error('  确实要对外：node scripts/gateway.js --bind ' + CONFIG.bind + ' --token <一长串随机字符>');
+  console.error('  生成一串：powershell -c "[guid]::NewGuid().ToString(\'N\') + [guid]::NewGuid().ToString(\'N\')"');
+  process.exit(1);
+}
+
 if (CONFIG.dry) {
   loadRuntime();
+  console.log('监听：' + CONFIG.bind + ':' + CONFIG.port + (isPublicBind(CONFIG.bind) ? '（对外 · 已要求 token）' : '（仅本机）'));
   console.log('双通道（默认走 ' + runtime.mode + '）：');
   console.log('  /v1/*, /health, /props, /slots, /metrics  → ' + chan(runtime.mode).origin + (runtime.mode === 'api' ? chan('api').basePath : '') + '（' + runtime.label + '）');
   console.log('  /local/v1/* …   → ' + runtime.local.origin + '（' + runtime.local.label + '，强制本地）');
@@ -829,10 +923,12 @@ server.listen(CONFIG.port, CONFIG.bind, () => {
   ensureDir(LOG_DIR);
   loadRuntime();
   logLine({
-    t: nowStr(), ev: 'start', port: CONFIG.port, bind: CONFIG.bind, pid: process.pid,
+    t: nowStr(), ev: 'start', port: CONFIG.port, bind: CONFIG.bind, pid: process.pid, token: !!CONFIG.token,
     modelMode: runtime.mode, localTarget: runtime.local.origin, apiTarget: runtime.api.origin, model: runtime.label,
   });
-  console.log('Nafx 网关已启动：http://127.0.0.1:' + CONFIG.port + '  pid=' + process.pid);
+  const shown = isPublicBind(CONFIG.bind) ? CONFIG.bind : '127.0.0.1';
+  console.log('Nafx 网关已启动：http://' + shown + ':' + CONFIG.port + '  pid=' + process.pid
+    + (isPublicBind(CONFIG.bind) ? '  （对外 · 需要 token）' : '  （仅本机可达）'));
   console.log('  默认通道（' + runtime.mode + '）→ ' + chan(runtime.mode).origin + '（' + runtime.label + '）');
   console.log('  另一条强制入口 → ' + (runtime.mode === 'api' ? ('/local/* 本地 ' + runtime.local.origin) : ('/ext/* 接口 ' + (runtime.api.origin || '未配置 apiBase'))));
   console.log('  面板 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port);
