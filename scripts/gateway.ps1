@@ -71,10 +71,12 @@ if ($Status) {
     $s = Get-Stats
     if ($s) {
         "运行时长：" + $s.gateway.uptimeSec + " 秒；空闲内存 " + $s.host.freeMB + "/" + $s.host.totalMB + " MB"
-        foreach ($n in @('panel', 'model')) {
+        foreach ($n in @('panel', 'local', 'api')) {
             $b = $s.backends.$n
-            ("{0,-6} 目标 {1,-14} 存活 {2,-5} 在途 {3}/{4} 排队 {5} 均延迟 {6}ms 错误率 {7} 累计 {8} 请求" -f `
-                $n, $b.target, $b.alive, $b.inflight, $b.limit, $b.queued,
+            $label = $(if ($n -eq 'panel') { 'panel' } elseif ($n -eq 'api') { '接口' } else { '本地' })
+            $mark = $(if ($b.active) { '*' } else { ' ' })
+            ("{0}{1} 目标 {2,-34} 存活 {3,-5} 在途 {4}/{5} 排队 {6} 均延迟 {7}ms 错误率 {8} 累计 {9} 请求" -f `
+                $mark, $label, $b.target, $b.alive, $b.inflight, $b.limit, $b.queued,
                 $(if ($null -ne $b.ewmaMs) { $b.ewmaMs } else { '-' }), $b.errRate, $b.totalReq)
         }
     } else {
@@ -151,16 +153,21 @@ if ($up) {
     "网关已启动：http://127.0.0.1:$Port  pid=$($proc.Id)"
     $st = Get-Stats
     if ($st) {
+        # 两条模型通道同时在岗，modelMode 只决定 /v1/* 默认走哪条
+        $lb = $st.backends.local; $ab = $st.backends.api
         if ($st.modelMode -eq 'api') {
-            "  面板（/、/api/*）→ 8090 ；模型（/v1/*）→ $($st.backends.model.target)（$($st.modelLabel)）"
+            "  默认（/v1/*）→ 接口 $($ab.target)（$($st.modelLabel)）"
+            "  强制本地 → /local/v1/*  $($lb.target)"
         } else {
-            "  面板（/、/api/*）→ 8090 ；本地模型（/v1/*、/health）→ $($st.backends.model.target)"
+            "  默认（/v1/*）→ 本地 $($lb.target)（$($st.modelLabel)）"
+            "  强制接口 → /ext/v1/*   $($ab.target)（$($ab.model)）"
         }
+        "  面板（/、/api/*）→ 8090"
     }
     $statsUrl = 'http://127.0.0.1:' + $Port + '/__gateway/stats'
     $consoleUrl = 'http://127.0.0.1:' + $Port + '/__gateway/'
-    "  控制台：$consoleUrl（实时指标 / 延迟曲线 / 请求日志）"
-    "  指标：$statsUrl"
+    "  控制台：$consoleUrl（双通道 + 面板实时状态 / 延迟曲线 / 请求日志）"
+    "  指标：$statsUrl  聚合健康：http://127.0.0.1:$Port/health"
     "  日志：logs\gateway.jsonl（请求级）、logs\gateway-stats.json（每 10 秒汇总）"
 } else {
     $err = ''

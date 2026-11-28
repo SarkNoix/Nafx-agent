@@ -1,8 +1,10 @@
 /*
  * Nafx 入口网关（负载均衡 + 监控 + 异常处理）
  *
- *   80  ──┬─ /api/*、/、静态资源  → 8090（面板 monitor.ps1）
- *         └─ /v1/*、/health、/props、/slots、/metrics … → 8080（llama-server）
+ *   80  ──┬─ /、/api/*、静态资源                    → 8090（面板 monitor.ps1）
+ *         ├─ /v1/*、/health、/props、/slots、/metrics  → 按 config.modelMode 选下面两条之一
+ *         ├─ /local/v1/*、/local/health …            → 8080（本地 llama-server，强制）
+ *         └─ /ext/v1/*、/ext/health …                → 外部接口（apiBase，强制）
  *
  * 为什么不是"轮询两台一样的服务器"：8090 和 8080 是两个不同角色，
  * 轮流丢只会把请求送给不会处理的对方。所以这里做的是**按路径分流的
@@ -54,11 +56,14 @@ const CONFIG = {
   port: parseInt(argOf('port', process.env.NFX_GATEWAY_PORT || '80'), 10),
   bind: argOf('bind', '0.0.0.0'),
   dry: process.argv.includes('--dry'),
-  panel: { host: '127.0.0.1', port: 8090, limit: 24, max: 24, slowMs: 700, ewmAlpha: 0.3 },
-  model: { host: '127.0.0.1', port: 8080, limit: 6, max: 6, slowMs: 2500, ewmAlpha: 0.2 },
+  panel: { host: '127.0.0.1', port: 8090, limit: 24, max: 24, slowMs: 1200, ewmAlpha: 0.3 },
+  // 本地 llama：单进程 + 槽位有限，闸门收得比较紧
+  local: { limit: 6, max: 8, slowMs: 2500, ewmAlpha: 0.2 },
+  // 外部接口：延迟天生高（一次对话 1~2 秒），阈值放宽，并发可以比本地高
+  api: { limit: 8, max: 16, slowMs: 3500, ewmAlpha: 0.2 },
   queueMax: 40,
-  queueWaitMs: { panel: 8000, model: 20000 },
-  proxyTimeoutMs: { panel: 30000, model: 120000 },
+  queueWaitMs: { panel: 8000, local: 20000, api: 30000 },
+  proxyTimeoutMs: { panel: 30000, local: 120000, api: 180000 },
   healthIntervalMs: 5000,
   sampleIntervalMs: 10000,
   breakerMs: 20000,
@@ -67,20 +72,25 @@ const CONFIG = {
   slowRatioUp: 0.6,
 };
 
-// 模型到底在哪：config.json 的 modelMode 说了算
-//   local → 本地 llama-server（config.host:config.port，默认 8080）
-//   api   → 外部接口（config.apiBase，比如 https://open.bigmodel.cn/api/paas/v4）
-// 不跟着配置走的话，API 模式下网关会一直对着一个根本没起的 8080 探活。
+// 两条模型通道同时在岗，config.json 的 modelMode 只决定「默认」走哪条：
+//   local → /v1/* 进本地 llama-server（config.host:config.port，默认 8080）
+//   api   → /v1/* 进外部接口（config.apiBase，比如 https://open.bigmodel.cn/api/paas/v4）
+// 另一条也没闲着：/local/… 和 /ext/… 可以强制指定，用来对比、兜底、A/B。
 const CFG_FILE = path.join(ROOT, 'config.json');
 const KEY_FILE = path.join(ROOT, 'api-key.json');
 
 const runtime = {
-  mode: 'local',
-  label: '',
+  mode: 'local',   // 默认路由：local / api
+  label: '',       // 默认通道的模型名
   apiKey: '',
-  model: { protocol: 'http', host: '127.0.0.1', port: 8080, basePath: '', origin: 'http://127.0.0.1:8080' },
+  local: { protocol: 'http', host: '127.0.0.1', port: 8080, basePath: '', origin: 'http://127.0.0.1:8080', label: '本地模型' },
+  api: { protocol: 'https', host: '', port: 443, basePath: '', origin: '', label: '接口模型' },
   loadedAt: 0,
 };
+
+function chan(name) {
+  return name === 'api' ? runtime.api : runtime.local;
+}
 
 function loadRuntime() {
   let cfg = null;
@@ -88,28 +98,31 @@ function loadRuntime() {
   if (!cfg) return false;
 
   const mode = String(cfg.modelMode || 'local').toLowerCase() === 'api' ? 'api' : 'local';
-  const prevOrigin = runtime.model.origin;
-  runtime.mode = mode;
 
-  if (mode === 'api' && cfg.apiBase) {
-    let u = null;
-    try { u = new URL(String(cfg.apiBase).trim()); } catch { }
-    if (u) {
-      runtime.model = {
-        protocol: u.protocol.replace(':', '') || 'https',
-        host: u.hostname,
-        port: parseInt(u.port || (u.protocol === 'https:' ? '443' : '80'), 10),
-        basePath: u.pathname.replace(/\/+$/, ''),
-        origin: u.origin,
-      };
-      runtime.label = String(cfg.apiModel || 'api');
-    }
-  } else {
-    const h = String(cfg.host || '127.0.0.1');
-    const p = parseInt(cfg.port || 8080, 10);
-    runtime.model = { protocol: 'http', host: h, port: p, basePath: '', origin: 'http://' + h + ':' + p };
-    runtime.label = String(cfg.modelLabel || 'local');
-  }
+  // 本地通道：永远按 config 的 host:port 算（API 模式下 8080 可能没起，那就显示挂）
+  const lh = String(cfg.host || '127.0.0.1');
+  const lp = parseInt(cfg.port || 8080, 10);
+  runtime.local = {
+    protocol: 'http', host: lh, port: lp, basePath: '',
+    origin: 'http://' + lh + ':' + lp,
+    label: String(cfg.modelLabel || '本地模型'),
+  };
+
+  // 接口通道：没配 apiBase 就是空目标（探活直接判挂，不会乱连）
+  let au = null;
+  try { au = cfg.apiBase ? new URL(String(cfg.apiBase).trim()) : null; } catch { }
+  runtime.api = au ? {
+    protocol: au.protocol.replace(':', '') || 'https',
+    host: au.hostname,
+    port: parseInt(au.port || (au.protocol === 'https:' ? '443' : '80'), 10),
+    basePath: au.pathname.replace(/\/+$/, ''),
+    origin: au.origin,
+    label: String(cfg.apiModel || '接口模型'),
+  } : { protocol: 'https', host: '', port: 443, basePath: '', origin: '', label: '未配置 apiBase' };
+
+  const prevMode = runtime.mode;
+  runtime.mode = mode;
+  runtime.label = mode === 'api' ? runtime.api.label : runtime.local.label;
 
   // api-key.json 里带 # 注释（和 agent 的 Read-JsonFile 一个风格），
   // 直接 JSON.parse 会失败，得先把注释行去掉。
@@ -121,23 +134,32 @@ function loadRuntime() {
   } catch { runtime.apiKey = ''; }
 
   runtime.loadedAt = Date.now();
-  if (runtime.model.origin !== prevOrigin) {
-    logLine({ t: nowStr(), ev: 'model-target', mode: runtime.mode, target: runtime.model.origin, label: runtime.label });
+  if (prevMode !== runtime.mode) {
+    logLine({ t: nowStr(), ev: 'mode-switch', from: prevMode, to: runtime.mode, target: chan(mode).origin, label: runtime.label });
   }
   return true;
 }
 
 // 路由：谁该接这个请求
+//   /local/…  → 本地 llama（强制）
+//   /ext/…    → 外部接口（强制）   （/api 前缀被面板占了，不能拿来当接口通道）
+//   其余按 config.modelMode 决定 /v1/* 等模型路径
+const LOCAL_PREFIX = '/local';
+const API_PREFIX = '/ext';
+const MODEL_PREFIXES = ['/v1', '/props', '/slots', '/metrics', '/completion', '/tokenize', '/detokenize', '/infill', '/embedding', '/rerank'];
+
+
 function pickBackend(pathname) {
+  if (pathname === API_PREFIX || pathname.startsWith(API_PREFIX + '/')) return 'api';
+  if (pathname === LOCAL_PREFIX || pathname.startsWith(LOCAL_PREFIX + '/')) return 'local';
+  if (pathname === '/health') return 'gateway'; // 网关自己的聚合状态，两条通道都能看到
   if (runtime.mode === 'api') {
-    // 接口模式没有 /props /slots /metrics 这些 llama 专有端点，
-    // 只把 /v1/* 送出去，其余交给面板（面板自己有 404）。
-    return (pathname === '/v1' || pathname.startsWith('/v1/')) ? 'model' : 'panel';
+    // 接口模式没有 /props /slots 这些 llama 专有端点，只把 /v1/* 送出去
+    return (pathname === '/v1' || pathname.startsWith('/v1/')) ? 'api' : 'panel';
   }
   for (const p of MODEL_PREFIXES) {
-    if (pathname === p || pathname.startsWith(p)) return 'model';
+    if (pathname === p || pathname.startsWith(p + '/') || pathname.startsWith(p)) return 'local';
   }
-  if (MODEL_EXACT.includes(pathname)) return 'model';
   return 'panel';
 }
 
@@ -170,7 +192,8 @@ function mkBackend(name, cfg) {
 
 const BACKENDS = {
   panel: mkBackend('panel', CONFIG.panel),
-  model: mkBackend('model', CONFIG.model),
+  local: mkBackend('local', CONFIG.local),
+  api: mkBackend('api', CONFIG.api),
 };
 
 // ---------------- 日志 ----------------
@@ -265,16 +288,16 @@ function checkPanel(b) {
   });
 }
 
-function checkModel(b) {
+function checkChannel(b) {
   return new Promise((resolve) => {
-    const m = runtime.model;
+    const m = chan(b.name);
+    if (!m.host) { resolve(false); return; }
     const mod = m.protocol === 'https' ? https : http;
-    // 接口模式探 apiBase 的 /models：401/403 也说明网络通了，只有连不上或 5xx 才算挂
-    const probePath = runtime.mode === 'api'
-      ? (m.basePath + '/models')
-      : '/health';
+    // 本地探 llama 的 /health；接口探 apiBase 的 /models：401/403 也说明网络通了，
+    // 只有连不上或 5xx 才算挂（key 失效不是网关该管的事）
+    const probePath = b.name === 'api' ? (m.basePath + '/models') : '/health';
     const headers = {};
-    if (runtime.mode === 'api' && runtime.apiKey) headers.Authorization = 'Bearer ' + runtime.apiKey;
+    if (b.name === 'api' && runtime.apiKey) headers.Authorization = 'Bearer ' + runtime.apiKey;
     const req = mod.request({
       host: m.host, port: m.port, path: probePath, method: 'GET', timeout: 3000,
       headers, servername: m.protocol === 'https' ? m.host : undefined,
@@ -290,16 +313,14 @@ function checkModel(b) {
 
 async function healthLoop() {
   loadRuntime(); // 跟着 config.json 走：面板里切 local/api，这里 30 秒内自动跟过去
-  if (runtime.mode === 'local') {
-    BACKENDS.model.host = runtime.model.host;
-    BACKENDS.model.port = runtime.model.port;
-  }
+  BACKENDS.local.host = runtime.local.host;
+  BACKENDS.local.port = runtime.local.port;
   for (const b of Object.values(BACKENDS)) {
     const was = b.alive;
-    b.alive = b.name === 'panel' ? await checkPanel(b) : await checkModel(b);
+    b.alive = b.name === 'panel' ? await checkPanel(b) : await checkChannel(b);
     b.lastCheckAt = Date.now();
     if (was !== b.alive) {
-      logLine({ t: nowStr(), ev: b.alive ? 'backend-up' : 'backend-down', backend: b.name, mode: runtime.mode });
+      logLine({ t: nowStr(), ev: b.alive ? 'backend-up' : 'backend-down', backend: b.name, target: b.name === 'panel' ? (b.host + ':' + b.port) : chan(b.name).origin });
     }
     if (!b.alive) drainQueue(b, 'backend_down');
   }
@@ -414,6 +435,12 @@ const HOP_HEADERS = new Set([
   'te', 'trailer', 'transfer-encoding', 'upgrade',
 ]);
 
+// 有几个接口天生就慢（面板自己注释里写着 30~3000ms：/api/system 要跑 CIM + 探模型，
+// /api/logs /api/jobs 要读文件）。它们慢不是因为面板堵了，限它的并发也救不回来，
+// 算进延迟均值只会把「页面 4ms」的通道误判成「1.1 秒很慢」，闸门一路降到 3。
+// 所以这类请求照常计数、照常记日志，只是不进 EWMA。
+const HEAVY_PATHS = new Set(['/api/system', '/api/logs', '/api/jobs', '/api/history']);
+
 function cleanHeaders(raw) {
   const out = {};
   for (const [k, v] of Object.entries(raw)) {
@@ -423,16 +450,24 @@ function cleanHeaders(raw) {
 }
 
 function targetPathFor(b, req) {
-  if (b.name !== 'model' || runtime.mode !== 'api') return req.url;
-  // 接口模式下把 /v1/xxx 换成 apiBase + /xxx：
-  // apiBase = https://open.bigmodel.cn/api/paas/v4 时，
-  // /v1/chat/completions → /api/paas/v4/chat/completions
   const q = req.url.indexOf('?');
-  const p = q >= 0 ? req.url.slice(0, q) : req.url;
+  const p0 = q >= 0 ? req.url.slice(0, q) : req.url;
   const s = q >= 0 ? req.url.slice(q) : '';
-  let rel = p.replace(/^\/v1/, '');
-  if (!rel) rel = '';
-  return runtime.model.basePath + rel + s;
+
+  if (b.name === 'panel') return req.url;
+
+  if (b.name === 'local') {
+    // /local/v1/xxx → llama 的 /v1/xxx（llama 原生就是这个路径，不换算）
+    const p = (p0 === LOCAL_PREFIX || p0.startsWith(LOCAL_PREFIX + '/')) ? (p0.slice(LOCAL_PREFIX.length) || '/') : p0;
+    return p + s;
+  }
+
+  // 接口通道：/ext/v1/chat/completions → apiBase + /chat/completions
+  // apiBase = https://open.bigmodel.cn/api/paas/v4 时 → /api/paas/v4/chat/completions
+  let p = (p0 === API_PREFIX || p0.startsWith(API_PREFIX + '/')) ? (p0.slice(API_PREFIX.length) || '/') : p0;
+  if (p === '/health') return runtime.api.basePath + '/models' + s; // 接口没有 /health，拿 /models 当探针
+  p = p.replace(/^\/v1(?=\/|$)/, '');
+  return runtime.api.basePath + p + s;
 }
 
 function isLoopback(req) {
@@ -445,14 +480,14 @@ function forward(item, b) {
   const t0 = Date.now();
   const startedInflight = b.inflight;
 
-  const m = b.name === 'model' ? runtime.model : null;
+  const m = b.name === 'panel' ? null : chan(b.name);
   const mod = (m && m.protocol === 'https') ? https : http;
   const headers = cleanHeaders(req.headers);
   delete headers.host;
   if (m) headers.host = m.port === 443 || m.port === 80 ? m.host : (m.host + ':' + m.port);
-  // 接口模式下，本机来的请求如果没带 key，就用 api-key.json 里的那把补上
+  // 接口通道下，本机来的请求如果没带 key，就用 api-key.json 里的那把补上
   // （浏览器直接打开 80 端口就能试模型）。局域网来的请求不代付，得自己带 key。
-  if (m && runtime.mode === 'api' && runtime.apiKey && !headers.authorization && isLoopback(req)) {
+  if (b.name === 'api' && runtime.apiKey && !headers.authorization && isLoopback(req)) {
     headers.authorization = 'Bearer ' + runtime.apiKey;
   }
 
@@ -475,8 +510,9 @@ function forward(item, b) {
     b.inflight = Math.max(0, b.inflight - 1);
     const ms = Date.now() - t0;
     noteResult(b, ok);
-    // 只有成功请求才进延迟统计：502 是瞬间返回的，算进去会把"全挂"显示成"1ms 很快"
-    if (ok) noteLatency(b, ms);
+    // 只有成功请求才进延迟统计：502 是瞬间返回的，算进去会把"全挂"显示成"1ms 很快"；
+    // 天生慢的接口（见 HEAVY_PATHS）也不进，否则一条 4 秒的 /api/system 就把整条通道判成慢
+    if (ok && !HEAVY_PATHS.has(pathname)) noteLatency(b, ms);
     if (ok) b.bytesOut += bytesOut || 0;
     logLine({
       t: nowStr(),
@@ -518,7 +554,8 @@ function forward(item, b) {
     if (!res.headersSent) {
       replyError(res, 502, b.name, 'backend_unreachable',
         b.name === 'panel' ? '面板没起来？看门狗会每 10 秒拉一次，也可以手动跑 launcher.ps1' :
-          '模型服务没起来（llama-server 没在 8080），面板里点「启动模型」');
+          b.name === 'local' ? '本地模型没起来（llama-server 没在 ' + runtime.local.port + '），面板里点「启动模型」' :
+            '连不上接口（' + (runtime.api.origin || 'apiBase 未配置') + '），检查网络和 config.apiBase');
     } else {
       try { res.destroy(); } catch { }
     }
@@ -548,351 +585,25 @@ function forward(item, b) {
 }
 
 // ---------------- 控制台页面 ----------------
-// 就一个自包含的 HTML，不引外部资源（离线也能开）。
-// 只在本机可访问，风格跟面板的深色玻璃一致。
+// 页面本体在 scripts/gateway-console.html（自包含、不引外部资源），
+// 这里只负责读文件和吐出去。只在本机可访问，风格跟面板的深色玻璃一致。
 
-const PAGE = `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nafx 网关控制台</title>
-<style>
-  :root{
-    --bg:#070a10; --ink:#e8edf7; --dim:#8b98b0; --line:rgba(255,255,255,.08);
-    --card:rgba(255,255,255,.045); --blue:#6ea8fe; --purple:#b39ddb;
-    --green:#6ee7b7; --amber:#ffc857; --red:#ff7676;
-  }
-  *{box-sizing:border-box}
-  html,body{height:100%}
-  body{
-    margin:0; color:var(--ink); font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;
-    background:
-      radial-gradient(1100px 620px at 12% -10%, rgba(110,168,254,.16), transparent 62%),
-      radial-gradient(900px 520px at 92% 8%, rgba(179,157,219,.13), transparent 60%),
-      radial-gradient(1200px 700px at 50% 120%, rgba(80,120,255,.07), transparent 60%),
-      var(--bg);
-    background-attachment:fixed;
-  }
-  .wrap{max-width:1120px; margin:0 auto; padding:26px 22px 40px}
-  header{
-    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
-    padding:16px 18px; border-radius:16px; border:1px solid var(--line);
-    background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
-    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
-    box-shadow:0 18px 44px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
-  }
-  .brand{display:flex; align-items:center; gap:10px; font-weight:650; letter-spacing:.4px; font-size:17px}
-  .orb{width:10px;height:10px;border-radius:50%;background:var(--blue);box-shadow:0 0 14px rgba(110,168,254,.9);animation:pulse 2.4s infinite}
-  @keyframes pulse{0%,100%{opacity:.55;transform:scale(.92)}50%{opacity:1;transform:scale(1.06)}}
-  .pill{
-    padding:4px 11px; border-radius:999px; font-size:12px; color:var(--dim);
-    border:1px solid var(--line); background:rgba(255,255,255,.04);
-  }
-  .pill.on{color:var(--green);border-color:rgba(110,231,183,.35);background:rgba(110,231,183,.08)}
-  .pill.api{color:var(--purple);border-color:rgba(179,157,219,.4);background:rgba(179,157,219,.1)}
-  .grow{flex:1}
-  .muted{color:var(--dim);font-size:12.5px}
-  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
-  .card{
-    padding:16px 17px;border-radius:15px;border:1px solid var(--line);
-    background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-    box-shadow:0 14px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.05);
-  }
-  .card h3{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--dim);display:flex;align-items:center;gap:8px}
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--red)}
-  .dot.ok{background:var(--green);box-shadow:0 0 10px rgba(110,231,183,.7)}
-  .kv{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
-  .kv b{font-weight:560;color:#dbe5f7}
-  .kv span{color:var(--dim);font-variant-numeric:tabular-nums}
-  .target{font-size:12px;color:var(--dim);word-break:break-all;margin-bottom:6px}
-  .bar{height:6px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden;margin:8px 0 2px}
-  .bar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#3f7fe8,#6ea8fe);transition:width .35s ease}
-  .bar.model i{background:linear-gradient(90deg,#8b6ec2,#b39ddb)}
-  .panel{
-    margin-top:14px;padding:16px 17px;border-radius:15px;border:1px solid var(--line);
-    background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  }
-  .panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:13px;color:var(--dim)}
-  canvas{width:100%;height:190px;display:block}
-  .legend{display:flex;gap:16px;font-size:12px;color:var(--dim);margin-top:6px}
-  .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
-  .legend .p i{background:var(--blue)}
-  .legend .m i{background:var(--purple)}
-  .logwrap{max-height:330px;overflow:auto;border-radius:10px;border:1px solid rgba(255,255,255,.05)}
-  table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
-  thead th{
-    position:sticky;top:0;text-align:left;padding:9px 10px;color:var(--dim);font-weight:500;
-    background:rgba(12,17,26,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
-  }
-  tbody td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.045);white-space:nowrap}
-  tbody tr:hover{background:rgba(255,255,255,.035)}
-  .c2{color:var(--green)} .c3{color:var(--amber)} .c4{color:var(--red)} .c0{color:var(--dim)}
-  .path{color:#cfd9ea;max-width:420px;overflow:hidden;text-overflow:ellipsis}
-  footer{margin-top:18px;text-align:center;color:var(--dim);font-size:12px}
-  @media (max-width:820px){ .cards{grid-template-columns:1fr} }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header>
-    <div class="brand"><span class="orb"></span>Nafx 网关</div>
-    <span class="pill" id="mode">—</span>
-    <span class="pill" id="uptime">—</span>
-    <span class="pill on" id="alive">连接中…</span>
-    <div class="grow"></div>
-    <span class="muted" id="stamp">—</span>
-  </header>
-
-  <section class="cards">
-    <div class="card">
-      <h3><span class="dot" id="dot-panel"></span>面板后端</h3>
-      <div class="target" id="target-panel">—</div>
-      <div class="kv"><span>在途 / 上限</span><b id="inflight-panel">—</b></div>
-      <div class="bar"><i id="bar-panel"></i></div>
-      <div class="kv"><span>均延迟</span><b id="lat-panel">—</b></div>
-      <div class="kv"><span>错误率</span><b id="err-panel">—</b></div>
-      <div class="kv"><span>累计请求</span><b id="req-panel">—</b></div>
-      <div class="kv"><span>流量</span><b id="bytes-panel">—</b></div>
-    </div>
-
-    <div class="card">
-      <h3><span class="dot" id="dot-model"></span>模型后端</h3>
-      <div class="target" id="target-model">—</div>
-      <div class="kv"><span>在途 / 上限</span><b id="inflight-model">—</b></div>
-      <div class="bar model"><i id="bar-model"></i></div>
-      <div class="kv"><span>均延迟</span><b id="lat-model">—</b></div>
-      <div class="kv"><span>错误率</span><b id="err-model">—</b></div>
-      <div class="kv"><span>累计请求</span><b id="req-model">—</b></div>
-      <div class="kv"><span>流量</span><b id="bytes-model">—</b></div>
-    </div>
-
-    <div class="card">
-      <h3><span class="dot ok"></span>本机与网关</h3>
-      <div class="kv"><span>可用内存</span><b id="mem">—</b></div>
-      <div class="kv"><span>系统负载</span><b id="load">—</b></div>
-      <div class="kv"><span>监听端口</span><b id="port">—</b></div>
-      <div class="kv"><span>最近 1 分钟</span><b id="rpm">—</b></div>
-      <div class="kv"><span>排队中</span><b id="queued">—</b></div>
-    </div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-head">
-      <span>延迟趋势（EWMA，最近 30 分钟）</span>
-      <span id="chart-max">—</span>
-    </div>
-    <canvas id="lat"></canvas>
-    <div class="legend"><span class="p"><i></i>面板</span><span class="m"><i></i>模型</span></div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-head"><span>实时请求</span><span id="log-info">—</span></div>
-    <div class="logwrap">
-      <table>
-        <thead><tr><th>时间</th><th>后端</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th></tr></thead>
-        <tbody id="log"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <footer>数据来自 /__gateway/stats · 每 2 秒刷新 · 仅本机可访问</footer>
-</div>
-
-<script>
-(function(){
-  var state = { stats: null, hist: [], log: [], mode: 'local' };
-
-  function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
-    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
-  function mb(n){ return n >= 1024 ? (n/1024).toFixed(1) + ' GB' : Math.round(n) + ' MB'; }
-  function kb(n){
-    if (n == null) return '—';
-    if (n >= 1048576) return (n/1048576).toFixed(1) + ' MB';
-    if (n >= 1024) return (n/1024).toFixed(1) + ' KB';
-    return n + ' B';
-  }
-  function secs(n){
-    n = Math.round(n || 0);
-    var h = Math.floor(n/3600), m = Math.floor((n%3600)/60), s = n%60;
-    return (h ? h + 'h ' : '') + (h || m ? m + 'm ' : '') + s + 's';
-  }
-  function setDot(id, ok){ var e = $(id); if (!e) return; e.className = 'dot' + (ok ? ' ok' : ''); }
-
-  function renderStats(s){
-    state.stats = s;
-    state.mode = s.modelMode || 'local';
-    $('mode').textContent = (state.mode === 'api' ? 'API 接口模式' : '本地模型模式');
-    $('mode').className = 'pill' + (state.mode === 'api' ? ' api' : '');
-    $('uptime').textContent = '运行 ' + secs(s.gateway.uptimeSec);
-    $('stamp').textContent = s.gateway.now;
-    $('mem').textContent = mb(s.host.freeMB) + ' / ' + mb(s.host.totalMB);
-    $('load').textContent = s.host.load1;
-    $('port').textContent = s.gateway.port;
-    $('rpm').textContent = s.window ? s.window.rpm + ' 次' : '—';
-
-    ['panel','model'].forEach(function(name){
-      var b = s.backends[name];
-      if (!b) return;
-      setDot('dot-' + name, b.alive);
-      $('target-' + name).textContent = b.target + (b.model ? ' · ' + b.model : '');
-      $('inflight-' + name).textContent = b.inflight + ' / ' + b.limit;
-      $('bar-' + name).style.width = Math.min(100, (b.inflight / Math.max(1, b.limit)) * 100) + '%';
-      $('lat-' + name).textContent = (b.ewmaMs == null ? '—' : b.ewmaMs + ' ms');
-      var errEl = $('err-' + name);
-      errEl.textContent = (b.errRate * 100).toFixed(1) + '%';
-      errEl.style.color = b.errRate >= 0.3 ? 'var(--red)' : (b.errRate > 0 ? 'var(--amber)' : 'var(--green)');
-      $('req-' + name).textContent = b.totalReq;
-      $('bytes-' + name).textContent = kb(b.bytesIn || 0);
-      if (name === 'model') $('queued').textContent = (s.backends.panel.queued + s.backends.model.queued) + ' 个';
-    });
-    $('alive').textContent = '网关在线';
-  }
-
-  function renderHist(d){
-    state.hist = d.points || [];
-    $('chart-max').textContent = state.hist.length + ' 个采样点';
-    drawChart();
-  }
-
-  function drawChart(){
-    var c = $('lat');
-    var dpr = window.devicePixelRatio || 1;
-    var w = c.clientWidth, h = c.clientHeight || 190;
-    if (c.width !== Math.round(w*dpr)) { c.width = Math.round(w*dpr); c.height = Math.round(h*dpr); }
-    var g = c.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-
-    var padTop = 18, padBottom = 16;
-    var pts = state.hist;
-    var max = 50;
-    pts.forEach(function(p){ max = Math.max(max, p.panelMs || 0, p.modelMs || 0); });
-    max = Math.ceil(max * 1.2 / 10) * 10;
-
-    g.strokeStyle = 'rgba(255,255,255,.07)';
-    g.lineWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      var y = padTop + (h - padTop - padBottom) * i / 4;
-      g.beginPath(); g.moveTo(34, y); g.lineTo(w, y); g.stroke();
-      g.fillStyle = 'rgba(139,152,176,.7)';
-      g.font = '11px system-ui';
-      g.fillText(Math.round(max * (1 - i/4)) + ' ms', 0, y + 3);
+const PAGE_FILE = path.join(__dirname, 'gateway-console.html');
+let PAGE_CACHE = null;
+let PAGE_MTIME = 0;
+function pageHtml() {
+  // 带 mtime 的缓存：手改 html 不用重启网关（只有控制台这一个页面，stat 一次很便宜）
+  try {
+    const st = fs.statSync(PAGE_FILE);
+    if (!PAGE_CACHE || st.mtimeMs !== PAGE_MTIME) {
+      PAGE_CACHE = fs.readFileSync(PAGE_FILE, 'utf8');
+      PAGE_MTIME = st.mtimeMs;
     }
-    if (pts.length < 2) {
-      g.fillStyle = 'rgba(139,152,176,.6)';
-      g.font = '12px system-ui';
-      g.fillText('采样中…（每 10 秒一个点）', 40, h / 2);
-      return;
-    }
-
-    function series(key){
-      var arr = [];
-      for (var k = 0; k < pts.length; k++) {
-        var v = pts[k][key];
-        var x = 34 + (k / (pts.length - 1)) * (w - 40);
-        var y = padTop + (h - padTop - padBottom) * (1 - Math.min(1, (v || 0) / max));
-        if (v == null) { arr.push(null); } else { arr.push({ x: x, y: y, v: v }); }
-      }
-      return arr;
-    }
-
-    function draw(seq, stroke, fill){
-      var run = [];
-      function flush(){
-        if (run.length > 1) {
-          // 面积
-          g.beginPath();
-          g.moveTo(run[0].x, h - padBottom);
-          run.forEach(function(p){ g.lineTo(p.x, p.y); });
-          g.lineTo(run[run.length - 1].x, h - padBottom);
-          g.closePath();
-          g.fillStyle = fill;
-          g.fill();
-        }
-        if (run.length) {
-          g.beginPath();
-          run.forEach(function(p, i){ if (i === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y); });
-          g.strokeStyle = stroke; g.lineWidth = 2.2; g.stroke();
-          // 末点
-          var last = run[run.length - 1];
-          g.beginPath(); g.arc(last.x, last.y, 3, 0, Math.PI * 2);
-          g.fillStyle = stroke; g.fill();
-        }
-        run = [];
-      }
-      seq.forEach(function(p){ if (p) run.push(p); else flush(); });
-      flush();
-    }
-
-    draw(series('panelMs'), 'rgba(110,168,254,.95)', 'rgba(110,168,254,.10)');
-    draw(series('modelMs'), 'rgba(179,157,219,.95)', 'rgba(179,157,219,.08)');
-
-    // 右上角标当前值
-    g.font = '12px system-ui';
-    var cur = pts[pts.length - 1];
-    g.fillStyle = 'rgba(110,168,254,.95)';
-    g.fillText('面板 ' + (cur.panelMs == null ? '—' : Math.round(cur.panelMs) + 'ms'), w - 150, 14);
-    g.fillStyle = 'rgba(179,157,219,.95)';
-    g.fillText('模型 ' + (cur.modelMs == null ? '—' : Math.round(cur.modelMs) + 'ms'), w - 66, 14);
+  } catch {
+    if (!PAGE_CACHE) PAGE_CACHE = '<!DOCTYPE html><meta charset="utf-8"><body style="background:#070a10;color:#e8edf7;font:14px system-ui;padding:40px">控制台页面文件丢了：scripts/gateway-console.html</body>';
   }
-
-  function renderLog(lines){
-    var tb = $('log');
-    // 日志里有 req / breaker / limit-up 等事件，这里只显示请求；没请求时给个占位
-    var reqs = lines.filter(function(l){ return l.ev === 'req'; });
-    if (!reqs.length) {
-      tb.innerHTML = '<tr><td colspan="6" class="c0">还没有请求</td></tr>';
-      $('log-info').textContent = '最近 0 条';
-      return;
-    }
-    tb.innerHTML = reqs.slice().reverse().map(function(l){
-      var cls = l.code >= 500 ? 'c4' : (l.code >= 400 ? 'c3' : (l.code >= 200 ? 'c2' : 'c0'));
-      return '<tr>' +
-        '<td class="c0">' + esc((l.t || '').slice(11)) + '</td>' +
-        '<td>' + esc(l.backend || '—') + '</td>' +
-        '<td class="c0">' + esc(l.m || '—') + '</td>' +
-        '<td class="path">' + esc(l.path || '—') + '</td>' +
-        '<td class="' + cls + '">' + esc(l.code == null ? '—' : l.code) + '</td>' +
-        '<td>' + esc(l.ms == null ? '—' : l.ms) + ' ms</td>' +
-        '</tr>';
-    }).join('');
-    $('log-info').textContent = '最近 ' + reqs.length + ' 条';
-  }
-
-  function get(url){
-    return fetch(url, { cache: 'no-store' }).then(function(r){ return r.json(); }).catch(function(){ return null; });
-  }
-
-  var tStats = 0, tHist = 0, tLog = 0;
-  function tick(){
-    if (document.hidden) { setTimeout(tick, 2000); return; }
-    var now = Date.now();
-    if (now - tStats >= 2000) {
-      tStats = now;
-      get('/__gateway/stats').then(function(s){
-        if (s && s.ok) { renderStats(s); $('alive').className = 'pill on'; }
-        else { $('alive').className = 'pill'; $('alive').textContent = '网关无响应'; }
-      });
-    }
-    if (now - tHist >= 10000) {
-      tHist = now;
-      get('/__gateway/history').then(function(d){ if (d && d.ok) renderHist(d); });
-    }
-    if (now - tLog >= 5000) {
-      tLog = now;
-      get('/__gateway/log?n=30').then(function(d){ if (d && d.ok) renderLog(d.lines); });
-    }
-    setTimeout(tick, 1000);
-  }
-
-  window.addEventListener('resize', drawChart);
-  tick();
-})();
-</script>
-</body>
-</html>`;
+  return PAGE_CACHE;
+}
 
 // ---------------- 主处理 ----------------
 
@@ -913,7 +624,7 @@ function handle(req, res) {
     if (!isLoopback(req)) { replyJson(res, 403, { ok: false, error: 'loopback_only' }); return; }
 
     if (pathname === '/__gateway' || pathname === '/__gateway/') {
-      replyHtml(res, PAGE);
+      replyHtml(res, pageHtml());
       return;
     }
     if (pathname === '/__gateway/health') {
@@ -937,28 +648,16 @@ function handle(req, res) {
     return;
   }
 
-  // 接口模式下没有 llama 的 /health，这里就地回一份网关+后端的聚合状态
-  if (pathname === '/health' && runtime.mode === 'api') {
-    const b = BACKENDS.model;
-    replyJson(res, 200, {
-      ok: true,
-      gateway: { port: CONFIG.port, uptimeSec: Math.round(process.uptime()) },
-      model: {
-        mode: 'api',
-        model: runtime.label,
-        target: runtime.model.origin,
-        alive: b.alive,
-        inflight: b.inflight,
-        limit: currentLimit(b),
-        ewmaMs: b.ewmaMs === null ? null : Math.round(b.ewmaMs),
-        lastError: b.lastError,
-      },
-      panel: { alive: BACKENDS.panel.alive, target: BACKENDS.panel.host + ':' + BACKENDS.panel.port },
-    });
+  // /health 就地回一份「网关 + 两条模型通道 + 面板」的聚合状态。
+  // 本地 llama 的 /health 还能走 /local/health 透传（面板/agent 都直连 8080，不受影响）。
+  if (pathname === '/health') {
+    replyJson(res, 200, healthSnapshot());
     return;
   }
 
-  const b = BACKENDS[pickBackend(pathname)];
+  const key = pickBackend(pathname);
+  if (key === 'gateway') { replyJson(res, 200, healthSnapshot()); return; }
+  const b = BACKENDS[key];
   const item = { req, res, pathname };
 
   if (req.headers.upgrade) {
@@ -979,6 +678,44 @@ function handle(req, res) {
   forward(item, b);
 }
 
+function backendView(b, name) {
+  const target = b.name === 'panel' ? (b.host + ':' + b.port) : chan(b.name).origin;
+  return {
+    alive: b.alive,
+    active: name === runtime.mode,
+    inflight: b.inflight,
+    queued: b.queue.length,
+    limit: currentLimit(b),
+    max: b.max,
+    ewmaMs: b.ewmaMs === null ? null : Math.round(b.ewmaMs),
+    slowMs: b.slowMs,
+    totalReq: b.totalReq,
+    totalErr: b.totalErr,
+    errRate: b.totalReq ? round(b.totalErr / b.totalReq, 3) : 0,
+    bytesIn: b.bytesIn,
+    bytesOut: b.bytesOut,
+    breaker: Date.now() < b.breakerUntil,
+    lastError: b.lastError,
+    target,
+    model: b.name === 'panel' ? undefined : chan(b.name).label,
+  };
+}
+
+function healthSnapshot() {
+  const local = backendView(BACKENDS.local, 'local');
+  const api = backendView(BACKENDS.api, 'api');
+  return {
+    status: 'ok',
+    ok: true,
+    gateway: { port: CONFIG.port, uptimeSec: Math.round(process.uptime()) },
+    // 默认路由走的那条，字段名沿用 model，方便老的探针继续读
+    model: { mode: runtime.mode, model: runtime.label, target: chan(runtime.mode).origin, alive: (runtime.mode === 'api' ? api : local).alive, inflight: (runtime.mode === 'api' ? api : local).inflight, limit: (runtime.mode === 'api' ? api : local).limit, ewmaMs: (runtime.mode === 'api' ? api : local).ewmaMs, lastError: (runtime.mode === 'api' ? api : local).lastError },
+    channels: { local, api },
+    panel: { alive: BACKENDS.panel.alive, target: BACKENDS.panel.host + ':' + BACKENDS.panel.port },
+    apiKeyLoaded: !!runtime.apiKey,
+  };
+}
+
 function statsSnapshot() {
   const out = {
     ok: true,
@@ -992,30 +729,15 @@ function statsSnapshot() {
       totalMB: round(os.totalmem() / 1048576, 0),
       load1: round(os.loadavg()[0], 2),
     },
+    // modelMode 是「默认走哪条」，两条通道本身都在 backends 里
     modelMode: runtime.mode,
     modelLabel: runtime.label,
+    apiKeyLoaded: !!runtime.apiKey,
     window: lastWindow,
     backends: {},
   };
-  for (const b of Object.values(BACKENDS)) {
-    out.backends[b.name] = {
-      alive: b.alive,
-      inflight: b.inflight,
-      queued: b.queue.length,
-      limit: currentLimit(b),
-      max: b.max,
-      ewmaMs: b.ewmaMs === null ? null : Math.round(b.ewmaMs),
-      slowMs: b.slowMs,
-      totalReq: b.totalReq,
-      totalErr: b.totalErr,
-      errRate: b.totalReq ? round(b.totalErr / b.totalReq, 3) : 0,
-      bytesIn: b.bytesIn,
-      bytesOut: b.bytesOut,
-      breaker: Date.now() < b.breakerUntil,
-      lastError: b.lastError,
-      target: b.name === 'model' ? runtime.model.origin : (b.host + ':' + b.port),
-      model: b.name === 'model' ? runtime.label : undefined,
-    };
+  for (const [name, b] of Object.entries(BACKENDS)) {
+    out.backends[name] = backendView(b, name);
   }
   return out;
 }
@@ -1032,18 +754,18 @@ function sampleLoop() {
   lastSample.at = Date.now();
   lastSample.req = 0;
 
-  // 给控制台存一份曲线数据
+  // 给控制台存一份曲线数据（三条线：面板 / 本地 / 接口）
   const pb = snap.backends.panel;
-  const mb2 = snap.backends.model;
+  const lb = snap.backends.local;
+  const ab = snap.backends.api;
   HISTORY.push({
     ts: Date.now(),
     panelMs: pb.ewmaMs,
-    modelMs: mb2.ewmaMs,
+    localMs: lb.ewmaMs,
+    apiMs: ab.ewmaMs,
     panelInflight: pb.inflight,
-    modelInflight: mb2.inflight,
-    panelLimit: pb.limit,
-    panelErr: pb.errRate,
-    modelErr: mb2.errRate,
+    localInflight: lb.inflight,
+    apiInflight: ab.inflight,
   });
   if (HISTORY.length > HISTORY_MAX) HISTORY.shift();
 
@@ -1059,15 +781,12 @@ function sampleLoop() {
 
 if (CONFIG.dry) {
   loadRuntime();
-  console.log('路由（' + runtime.mode + ' 模式）：');
-  if (runtime.mode === 'api') {
-    console.log('  /v1/* → ' + runtime.model.origin + runtime.model.basePath + '（模型接口：' + runtime.label + '）');
-    console.log('  /、/api/*、静态 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port + '（面板）');
-    console.log('  /health → 网关就地返回聚合状态');
-  } else {
-    console.log('  /v1/*, /health, /props, /slots, /metrics → ' + runtime.model.host + ':' + runtime.model.port + '（本地 llama）');
-    console.log('  其余 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port + '（面板）');
-  }
+  console.log('双通道（默认走 ' + runtime.mode + '）：');
+  console.log('  /v1/*, /health, /props, /slots, /metrics  → ' + chan(runtime.mode).origin + (runtime.mode === 'api' ? chan('api').basePath : '') + '（' + runtime.label + '）');
+  console.log('  /local/v1/* …   → ' + runtime.local.origin + '（' + runtime.local.label + '，强制本地）');
+  console.log('  /ext/v1/* …     → ' + (runtime.api.origin || '未配置 apiBase') + runtime.api.basePath + '（' + runtime.api.label + '，强制接口）');
+  console.log('  /、/api/*、静态 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port + '（面板）');
+  console.log('  /health        → 网关就地返回两条通道的聚合状态');
   process.exit(0);
 }
 
@@ -1111,15 +830,13 @@ server.listen(CONFIG.port, CONFIG.bind, () => {
   loadRuntime();
   logLine({
     t: nowStr(), ev: 'start', port: CONFIG.port, bind: CONFIG.bind, pid: process.pid,
-    modelMode: runtime.mode, modelTarget: runtime.model.origin, model: runtime.label,
+    modelMode: runtime.mode, localTarget: runtime.local.origin, apiTarget: runtime.api.origin, model: runtime.label,
   });
   console.log('Nafx 网关已启动：http://127.0.0.1:' + CONFIG.port + '  pid=' + process.pid);
-  if (runtime.mode === 'api') {
-    console.log('  面板 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port + ' ；模型接口 → ' + runtime.model.origin + '（' + runtime.label + '）');
-  } else {
-    console.log('  面板 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port + ' ；本地模型 → ' + runtime.model.origin);
-  }
-  console.log('  指标 → /__gateway/stats');
+  console.log('  默认通道（' + runtime.mode + '）→ ' + chan(runtime.mode).origin + '（' + runtime.label + '）');
+  console.log('  另一条强制入口 → ' + (runtime.mode === 'api' ? ('/local/* 本地 ' + runtime.local.origin) : ('/ext/* 接口 ' + (runtime.api.origin || '未配置 apiBase'))));
+  console.log('  面板 → ' + CONFIG.panel.host + ':' + CONFIG.panel.port);
+  console.log('  指标 → /__gateway/stats  控制台 → /__gateway/');
   healthLoop().catch(() => { });
   setInterval(() => { healthLoop().catch(() => { }); }, CONFIG.healthIntervalMs).unref();
   setInterval(adapt, CONFIG.sampleIntervalMs).unref();
