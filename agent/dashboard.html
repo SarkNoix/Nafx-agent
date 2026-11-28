@@ -131,55 +131,55 @@
   --bg:#fafafa; --bg2:#f4f4f5;
   --panel:#ffffff; --panel2:#f7f7f8; --panel3:#f0f0f1;
   --fg:#1a1a1a; --dim:#6b7280; --faint:#9ca3af;
-  --line:#e8e8ea; --line2:#dcdcdf;
-  --accent:#4d6bfe; --accent2:#4d6bfe;
-  --accent-rgb:77,107,254;
-  --ok:#0e9f6e; --warn:#b45309; --err:#dc2626; --run:#2563eb;
+  --line:#e6e6e8; --line2:#d6d6d9;
+  --accent:#2f6feb; --accent2:#2f6feb;
+  --accent-rgb:47,111,235;
+  --ok:#1a7f37; --warn:#9a6700; --err:#cf222e; --run:#0969da;
   --bubble-user-bg:#f0f1f3; --bubble-user-bd:#f0f1f3; --bubble-user-fg:#1a1a1a;
   --bubble-ai-bg:#ffffff; --bubble-ai-bd:#ffffff;
   --code-bg:#f6f7f8; --code-bd:#e8e8ea; --code-fg:#3f4650;
   --inline-bg:#eef1fb; --inline-bd:#dfe4f7; --inline-fg:#3b5bdb;
-  --shadow:0 4px 18px rgba(17,20,26,.06);
+  --shadow:0 1px 2px rgba(17,20,26,.05);
   --mask:rgba(17,20,26,.30);
   --primary-fg:#ffffff;
   --inset-hi:rgba(255,255,255,0);
-  --shadow-sm:0 1px 3px rgba(17,20,26,.07);
+  --shadow-sm:0 1px 2px rgba(17,20,26,.05);
   --ok-bg:rgba(14,159,110,.09); --ok-bd:rgba(14,159,110,.28);
   --err-bg:rgba(220,38,38,.08); --err-bd:rgba(220,38,38,.28);
   --run-bg:rgba(37,99,235,.09); --run-bd:rgba(37,99,235,.28);
   --warn-bg:rgba(180,83,9,.09); --warn-bd:rgba(180,83,9,.28);
   --blur:none; --panel-alpha:1;
-  --radius:12px; --radius-lg:16px;
+  --radius:8px; --radius-lg:10px;
 }
 
 /* 墨：同样中性灰阶，只是明暗反转。
    强调色比浅色版亮一档 —— 深底上 #4d6bfe 偏暗，看不清。 */
 [data-theme="mo"]{
-  --bg:#0f1115; --bg2:#12141a;
-  --panel:#16181d; --panel2:#1b1e24; --panel3:#21242b;
-  --fg:#e8eaed; --dim:#9aa0a6; --faint:#6e747c;
-  --line:#232732; --line2:#2e333d;
-  --accent:#7c93ff; --accent2:#7c93ff;
-  --accent-rgb:124,147,255;
-  --ok:#34d399; --warn:#fbbf24; --err:#f87171; --run:#60a5fa;
-  --bubble-user-bg:#1e2229; --bubble-user-bd:#1e2229; --bubble-user-fg:#e2e4e8;
-  --bubble-ai-bg:#16181d; --bubble-ai-bd:#16181d;
-  --code-bg:#0b0d11; --code-bd:#22262f; --code-fg:#a9b2c0;
-  --inline-bg:#1a1f2b; --inline-bd:#262d3d; --inline-fg:#9ec1ff;
-  --shadow:0 4px 18px rgba(0,0,0,.45);
+  --bg:#0b0b0d; --bg2:#101012;
+  --panel:#141416; --panel2:#18181b; --panel3:#1e1e22;
+  --fg:#e8e8ea; --dim:#9a9aa2; --faint:#6f6f78;
+  --line:#2b2b30; --line2:#38383f;
+  --accent:#5b8def; --accent2:#5b8def;
+  --accent-rgb:91,141,239;
+  --ok:#3fb950; --warn:#d29922; --err:#f85149; --run:#58a6ff;
+  --bubble-user-bg:#1b1b1f; --bubble-user-bd:#1b1b1f; --bubble-user-fg:#e2e4e8;
+  --bubble-ai-bg:#141416; --bubble-ai-bd:#141416;
+  --code-bg:#101012; --code-bd:#26262b; --code-fg:#a8a8b2;
+  --inline-bg:#1b2130; --inline-bd:#2b3345; --inline-fg:#9ec1ff;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
   --mask:rgba(0,0,0,.62);
   --primary-fg:#0b0e14;
   --inset-hi:rgba(255,255,255,.05);
-  --shadow-sm:0 1px 3px rgba(0,0,0,.35);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.35);
   --ok-bg:rgba(52,211,153,.10); --ok-bd:rgba(52,211,153,.30);
   --err-bg:rgba(248,113,113,.10); --err-bd:rgba(248,113,113,.30);
   --run-bg:rgba(96,165,250,.10); --run-bd:rgba(96,165,250,.30);
   --warn-bg:rgba(251,191,36,.10); --warn-bd:rgba(251,191,36,.30);
   --blur:none; --panel-alpha:1;
-  --radius:12px; --radius-lg:16px;
+  --radius:8px; --radius-lg:10px;
 }
 html[data-theme="su"]{background:#fafafa}
-html[data-theme="mo"]{background:#0f1115}
+html[data-theme="mo"]{background:#0b0b0d}
 /* 对话收成居中一栏：860px，窄于其他主题的 1180px */
 [data-theme="su"] .thread,[data-theme="mo"] .thread{
   padding-left:max(22px,calc((100% - 860px)/2));
@@ -356,7 +356,7 @@ html[data-theme="mo"]{background:#0f1115}
 [data-theme="su"] .composer #send,[data-theme="mo"] .composer #send{
   width:44px;height:44px;min-width:44px;padding:0;border-radius:50%;
   font-size:0;display:flex;align-items:center;justify-content:center;
-  background:#4d6bfe;box-shadow:0 2px 8px rgba(77,107,254,.35)}
+  background:var(--accent);box-shadow:none}
 [data-theme="su"] .composer #send:hover,[data-theme="mo"] .composer #send:hover{background:var(--accent);transform:translateY(-1px)}
 [data-theme="su"] .composer #send:hover,[data-theme="mo"] .composer #send:hover{box-shadow:0 4px 14px rgba(var(--accent-rgb),.45)}
 [data-theme="su"] .composer #send:active,[data-theme="mo"] .composer #send:active{transform:translateY(0)}
@@ -373,7 +373,7 @@ html[data-theme="mo"]{background:#0f1115}
 [data-theme="su"] .composer textarea,[data-theme="mo"] .composer textarea{
   border:1px solid #e3e6ec;border-radius:16px;padding:13px 16px;background:#fff}
 [data-theme="su"] .composer textarea:focus,[data-theme="mo"] .composer textarea:focus{
-  border-color:#4d6bfe;box-shadow:0 0 0 3px rgba(77,107,254,.10)}
+  border-color:#2f6feb;box-shadow:none}
 
 /* 滚动条：细一点、淡一点 */
 [data-theme="su"] ::-webkit-scrollbar,[data-theme="mo"] ::-webkit-scrollbar{width:6px;height:6px}
@@ -391,7 +391,7 @@ html[data-theme="mo"]{background:#0f1115}
   color:#262629;font-size:12.5px}
 [data-theme="su"] .side input[type="text"]:focus,[data-theme="mo"] .side input[type="text"]:focus{border-color:var(--accent);outline:none}
 [data-theme="su"] .auto-status,[data-theme="mo"] .auto-status{background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--dim)}
-[data-theme="su"] .auto-status.on,[data-theme="mo"] .auto-status.on{border-color:var(--line2);background:#f5f7ff}
+[data-theme="su"] .auto-status.on,[data-theme="mo"] .auto-status.on{border-color:var(--line2);background:var(--panel3)}
 [data-theme="su"] .cfg-cell,[data-theme="mo"] .cfg-cell{background:var(--panel2);border:1px solid var(--line);border-radius:8px}
 [data-theme="su"] .cfg-cell b,[data-theme="mo"] .cfg-cell b{color:var(--fg);font-weight:600}
 [data-theme="su"] .cfg-cell i,[data-theme="mo"] .cfg-cell i{color:var(--dim)}
@@ -484,7 +484,7 @@ html[data-theme="mo"]{background:#0f1115}
 [data-theme="su"] .step.live-row{animation:liveBreathDsh 2.8s ease-in-out infinite}
 @keyframes liveBreathDark{0%,100%{background:#171b26;border-color:#263041}50%{background:#1b2130;border-color:#2e3a55}}
 html[data-theme="mo"] .step.live-row{animation:liveBreathDark 2.8s ease-in-out infinite}
-[data-theme="mo"] .step.live-row .live-tool{color:#8fa4ff}
+[data-theme="mo"] .step.live-row .live-tool{color:var(--accent)}
 [data-theme="mo"] .step.live-row .live-arg{color:#9aa1ad}
 
 /* spinner：转速降下来，匀速转比快转看着稳 */
@@ -532,7 +532,7 @@ body.drawer-collapsed .side-collapse{margin-left:8px}
 
 /* 命令 chip 条（任务下方的步骤索引）：更轻的描边 */
 [data-theme="su"] .cmdchip,[data-theme="mo"] .cmdchip{background:var(--panel);border-color:var(--line);color:var(--dim)}
-[data-theme="su"] .cmdchip:hover,[data-theme="mo"] .cmdchip:hover{border-color:var(--accent);color:var(--fg);background:#f5f7ff}
+[data-theme="su"] .cmdchip:hover,[data-theme="mo"] .cmdchip:hover{border-color:var(--accent);color:var(--fg);background:var(--panel2)}
 
 /* 消息无气泡平铺：加 .thread 提一级优先级，压过任何位置的基样式垫底 */
 [data-theme="su"] .thread .msg .bubble,[data-theme="mo"] .thread .msg .bubble{background:transparent;border:none;border-radius:0;
@@ -2784,7 +2784,7 @@ html[data-theme="mo"]{background:#0d0f12}
 [data-theme="mo"] .fgroup-h .fgl{color:#c9cdd4}
 /* 命令 chip 条（任务下方的步骤索引）：更轻的描边 */
 [data-theme="mo"] .cmdchip{background:#fff;border-color:#262a31;color:#8b8f98}
-[data-theme="mo"] .cmdchip:hover{border-color:#4d6bfe;color:#e8eaee;background:#161a28}
+[data-theme="mo"] .cmdchip:hover{border-color:var(--accent);color:#e8e8ea;background:var(--panel2)}
 [data-theme="mo"] .thread .step .step-act:hover{background:#1a1d23}
 [data-theme="mo"] .thread .step-act .row{font-size:13px;color:#9aa0ab;gap:10px}
 [data-theme="mo"] .thread .step-act .row::before{content:'↳';color:#6e7480;font-size:13px;flex-shrink:0}
@@ -3933,6 +3933,32 @@ html:not([data-theme="glass"]) .brand{
 html:not([data-theme="glass"]) .dot.pulse,
 html:not([data-theme="glass"]) .pulse{
   animation:none !important;
+}
+/* 素/墨主题的残留：发送键被上一层渐变规则盖成白饼，输入框还是大圆角 */
+html[data-theme="su"] .composer #send,
+html[data-theme="mo"] .composer #send{
+  background:var(--accent);
+  background-image:none;
+  box-shadow:none;
+  color:#ffffff;
+}
+html[data-theme="su"] .composer #send:hover,
+html[data-theme="mo"] .composer #send:hover{
+  background:var(--accent);
+  background-image:none;
+  transform:none;
+  filter:none;
+  box-shadow:none;
+}
+html[data-theme="su"] .composer textarea,
+html[data-theme="mo"] .composer textarea{
+  border-radius:8px;
+  border-color:var(--line);
+}
+/* 素/墨主题里那条"呼吸"边框动画也停掉，静态描边就够 */
+html[data-theme="su"] .step.live-row,
+html[data-theme="mo"] .step.live-row{
+  animation:none;
 }
 /* ============================================================
    彩蛋游戏：连点 Logo 5 次（2.6 秒内）弹出
