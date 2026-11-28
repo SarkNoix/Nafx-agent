@@ -44,10 +44,17 @@ function Test-AiUp {
     catch { return $false }
 }
 
-if (-not (Test-Path $Server)) { Write-Host ('找不到 llama-server：' + $Server) -ForegroundColor Red; exit 1 }
-if (-not (Test-Path $ModelPath)) { Write-Host ('找不到模型：' + $ModelPath) -ForegroundColor Red; exit 1 }
+# 接口模式（modelMode=api）根本不用本地模型，也就没必要逼用户放 gguf。
+# 之前这里无条件检查，导致「不带模型的安装包」一启动就 exit 1。
+$Mode = if ($Cfg.modelMode) { ([string]$Cfg.modelMode).Trim().ToLower() } else { 'local' }
+$NeedLocal = ($Mode -ne 'api')
 
-if (-not (Test-AiUp)) {
+if ($NeedLocal) {
+    if (-not (Test-Path $Server)) { Write-Host ('找不到 llama-server：' + $Server) -ForegroundColor Red; exit 1 }
+    if (-not (Test-Path $ModelPath)) { Write-Host ('找不到模型：' + $ModelPath) -ForegroundColor Red; exit 1 }
+}
+
+if ($NeedLocal -and (-not (Test-AiUp))) {
     Write-Host ('启动 ' + $Cfg.name + ' 的推理服务...') -ForegroundColor Cyan
 
     $loadMode = 'mmap'
@@ -303,7 +310,12 @@ if (-not (Test-AiUp)) {
         }
     } catch { }
 } else {
-    Write-Host '服务已在运行' -ForegroundColor Green
+    if ($NeedLocal) {
+        Write-Host '服务已在运行' -ForegroundColor Green
+    } else {
+        $apiWhere = if ($Cfg.apiBase) { [string]$Cfg.apiBase } else { 'apiBase' }
+        Write-Host ('接口模式：跳过本地模型（推理在 ' + $apiWhere + ' 那边跑）') -ForegroundColor DarkGray
+    }
 }
 
 if (-not $NoBrowser) {

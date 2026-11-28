@@ -56,3 +56,7 @@ api-key.json
 /docs/推送交接包.md
 /docs/双远端推送教程.md
 
+
+dist/
+_build/
+*.Setup.exe
