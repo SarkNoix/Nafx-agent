@@ -158,6 +158,8 @@ if ($up) {
         }
     }
     $statsUrl = 'http://127.0.0.1:' + $Port + '/__gateway/stats'
+    $consoleUrl = 'http://127.0.0.1:' + $Port + '/__gateway/'
+    "  控制台：$consoleUrl（实时指标 / 延迟曲线 / 请求日志）"
     "  指标：$statsUrl"
     "  日志：logs\gateway.jsonl（请求级）、logs\gateway-stats.json（每 10 秒汇总）"
 } else {
