@@ -3999,6 +3999,169 @@ html[data-theme="mo"] .step.live-row{
 .eg-foot{display:flex;gap:12px;padding:10px 16px;font-size:11px;color:#707a8c;
   border-top:1px solid rgba(255,255,255,.05)}
 .eg-foot span:last-child{margin-left:auto;letter-spacing:2px;color:#e27474}
+
+/* ============================================================
+   视觉打磨层（2026-12-15）
+   ------------------------------------------------------------
+   只调层级、间距和状态反馈，不改布局结构、不改主题色板。
+   病根是「胶囊通胀」：顶栏上模型来源、步骤、用时、延迟、总用量、
+   主题五连各占一个带框胶囊，六个同样的强调等级并排，眼睛没有落点。
+   现在一屏只留一个真能点的主胶囊，其余退成无底文字 + 细竖线分隔，
+   靠字重和等宽数字分主次。
+   侧栏同理：卡片里方块套方块改成细线网格，留白交给 gap。
+   su / mo 两套主题自带更高特异性的排布规则，这里不会盖掉它们。
+   ============================================================ */
+
+/* ---------- 全局：字面更干净 ---------- */
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+
+/* ---------- 顶栏 ---------- */
+header{height:52px;padding:0 14px;gap:11px}
+.brand{font-size:14.5px;letter-spacing:.5px}
+.brand .dot{width:8px;height:8px}
+
+/* 状态区：无底无框，细竖线分段 */
+.hbar{gap:0;font-size:11.5px}
+.hbar > span{
+  padding:0 10px;border:none;border-radius:0;background:transparent;
+  color:var(--faint);gap:4px;
+}
+.hbar > span:first-child{padding-left:0}
+.hbar > span + span{box-shadow:inset 1px 0 0 var(--line)}
+.hbar > span:hover{background:transparent;border:none;color:var(--dim)}
+.hbar b{font-size:12px;font-weight:600;color:var(--dim);letter-spacing:.1px}
+
+/* 模型来源是真能点的，胶囊留着，但收窄一档 */
+.mode-pill{height:24px;background:var(--panel2);border-color:var(--line);color:var(--dim)}
+
+/* 延迟：状态点和数字分开读 */
+.h-lat{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:0 10px;border:none;border-radius:0;background:transparent;
+  font-size:11px;color:var(--faint);
+  box-shadow:inset 1px 0 0 var(--line);
+}
+.h-lat:hover{background:transparent;border:none;color:var(--dim);transform:none}
+.h-lat b{color:var(--dim);font-weight:600}
+.h-lat.ok i{background:var(--ok)}
+.h-lat.mid i{background:var(--warn)}
+.h-lat.bad i{background:var(--err)}
+
+/* 累计用量：带框胶囊降成半透明底块 */
+.hbar-live{
+  padding:5px 9px;border:none;border-radius:8px;
+  background:var(--panel2);box-shadow:none;color:var(--faint);font-size:11px;
+}
+.hbar-live:hover{transform:none;background:var(--panel3);color:var(--dim)}
+.hbar-live b{font-size:11.5px;color:var(--dim)}
+.hbar-live .hl-ico{opacity:.45}
+
+/* 主题切换：五个带字的按钮最抢戏，压成无框小字 */
+.theme-switch{background:transparent;border:none;padding:0;gap:1px;border-radius:8px}
+.theme-switch button{
+  padding:5px 7px;font-size:11px;border-radius:7px;
+  color:var(--faint);background:transparent;
+}
+.theme-switch button:hover{background:var(--panel2);color:var(--dim)}
+.theme-switch button.on{background:var(--panel3);color:var(--fg);box-shadow:none}
+
+/* 导航：平时只有字，hover 才浮出底 */
+header #btnModel,header #btnQueue,header #btnJobs,header #btnHist,header #btnSettings{
+  height:30px;padding:0 11px;border-radius:8px;
+  font-size:12.5px;color:var(--dim);
+  border-color:transparent;background:transparent;
+}
+header #btnModel:hover,header #btnQueue:hover,header #btnJobs:hover,
+header #btnHist:hover,header #btnSettings:hover{
+  background:var(--panel2);border-color:transparent;color:var(--fg);
+}
+
+/* ---------- 侧栏 ---------- */
+.side{padding:12px;gap:10px!important}
+.side-block{padding:12px 13px;border-radius:12px}
+.side-block h3{margin:0 0 9px;font-size:10.5px;letter-spacing:1.1px;color:var(--faint)}
+/* 区块状态跟标题拉开，右对齐，别和名字挤成一串 */
+.side-block h3 .cnt{margin-left:auto;font-size:10px;letter-spacing:.3px;color:var(--faint);opacity:.85}
+
+/* 配置：六个带框小方块改成细线网格，卡片里只留一种框 */
+.cfg-grid{
+  grid-template-columns:1fr 1fr;gap:1px;
+  background:var(--line);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;
+}
+.cfg-cell{
+  background:var(--panel2);border:none;border-radius:0;
+  padding:8px 10px;gap:3px;
+}
+.cfg-cell:hover{background:var(--panel3)}
+.cfg-cell i{font-size:9.5px;letter-spacing:.5px}
+.cfg-cell b{font-size:11.5px}
+/* 玻璃主题的线是 30% 白，铺成整片网格会发亮，单独压一半 */
+[data-theme="glass"] .cfg-grid{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.14)}
+
+/* 上下文占用：总条加粗，下面的细分条压细，用和图例一致的颜色 */
+.ctx-bar{height:7px;border-radius:5px;gap:2px}
+.ctx-seg{border-radius:2px}
+.gauge{margin:8px 0 0}
+.gauge-label{font-size:10.5px;margin-bottom:4px}
+.gauge-label span:last-child{color:var(--dim);font-variant-numeric:tabular-nums}
+.gauge-bar{height:4px;border-radius:4px}
+/* 细条上画渐变只是一团糊，改成单色，四档各对应图例一种颜色 */
+.gauge-fill{background:var(--accent);border-radius:4px}
+#gbHistory{background:var(--run)}
+#gbTools{background:var(--warn)}
+#gbFree{background:var(--faint)}
+
+/* 工作区 / 工具列表：行高松一点，点起来不局促 */
+.file-item{padding:6px 7px}
+.side .quote{font-size:10.5px;opacity:.62}
+
+/* ---------- 会话区 ---------- */
+.msg{margin:14px 0}
+.msg .bubble{border-radius:12px}
+.msg.user .bubble{border-bottom-right-radius:5px}
+.msg.assistant .bubble{border-bottom-left-radius:5px}
+.msg .who{font-size:10px;letter-spacing:.9px;margin-bottom:4px;opacity:.9}
+
+/* ---------- 输入区：输入框是唯一主角 ---------- */
+.composer{padding:12px 18px 10px}
+.composer textarea{
+  min-height:46px;padding:12px 14px;line-height:1.55;
+  border-radius:12px;background:var(--panel2);
+}
+.composer textarea:focus{background:var(--panel);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.14)}
+.composer #send{height:46px;border-radius:12px;padding:0 16px}
+.fa-btn,.reason-btn{width:46px;height:46px;border-radius:12px}
+.composer .mode-row{margin-bottom:9px}
+.hint{font-size:11px;gap:18px}
+
+/* ---------- 滚动条：细、圆、悬停才加深 ---------- */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{
+  background:var(--line2);border:3px solid transparent;
+  background-clip:padding-box;border-radius:999px;
+}
+::-webkit-scrollbar-thumb:hover{background:var(--dim);background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 窄屏：上面的固定高度要让位给换行 ---------- */
+@media (max-width:1280px){
+  header{height:auto;padding:7px 12px;gap:8px 10px}
+}
+@media (max-width:760px){
+  /* 窄屏主题按钮是色点，别被上面的方块底色盖住 */
+  .theme-switch button,.theme-switch button.on{background:transparent}
+  .theme-switch button.on{box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--accent)}
+  .composer #send{padding:0}
+}
+
+/* ---------- 动效：系统开了「减少动态」就全停 ---------- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.001ms!important;animation-iteration-count:1!important;
+    transition-duration:.001ms!important;scroll-behavior:auto!important;
+  }
+}
 </style>
 </head>
 <body>
@@ -8068,6 +8231,21 @@ function openSettings(){
         toggle('allowAdmin','管理员权限（高风险）','',{danger:true,help:'允许以管理员权限运行；只在必要时打开。'}) +
       '</div>');
 
+    out += group('面板窗口', '双击启动时怎么打开面板', '<div class="set-grid">' +
+      field('windowMode','打开方式',{kind:'select',options:[
+        ['app','独立窗口 · 无地址栏，像个桌面程序'],
+        ['browser','浏览器标签页'],
+        ['none','不自动打开']
+      ],help:'独立窗口走 Edge / Chrome 的 app 模式：没有地址栏、标签页和书签栏，用同一个浏览器配置，不丢主题。改完下次启动生效，想马上看效果就点下面的按钮。'}) +
+      field('windowWidth','窗口宽（像素）',{kind:'number',min:800,max:3840,step:10,help:'只影响独立窗口打开时的内容区宽度。'}) +
+      field('windowHeight','窗口高（像素）',{kind:'number',min:600,max:2160,step:10}) +
+    '</div>' +
+      '<div class="set-toggle-list">' +
+        '<div class="set-toggle"><div class="set-toggle-txt"><b>现在开一个窗口</b>' +
+          '<div class="set-help">按当前设置立刻打开，不用保存、也不用重启服务。</div></div>' +
+          '<button class="ghost sm" id="btnOpenPanelWindow">打开窗口</button></div>' +
+      '</div>');
+
     out += group('上下文注入', '每条任务自动带上，不用重启', 
       '<div class="set-field wide"><label>注入内容</label>' +
       '<textarea class="inj-text" id="injText" spellcheck="false" placeholder="写在这儿的东西，每条任务都会自动带上：&#10;· 这个项目是什么、目录怎么分&#10;· 术语 / 口径：比如「整理」默认指 workspace 下的文件&#10;· 你现在正在做的事、下一步的约束"></textarea>' +
@@ -8202,6 +8380,22 @@ function openSettings(){
       toast('正在重启…');
       fetch('/api/restart', {method:'POST'}).catch(function(){});
       setTimeout(tick, 3000);
+    };
+    var openWinBtn = $('btnOpenPanelWindow');
+    if (openWinBtn) openWinBtn.onclick = function(){
+      var b = this, old = b.textContent;
+      b.disabled = true; b.textContent = '打开中…';
+      fetch('/api/panel-window', {method:'POST'})
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          b.disabled = false; b.textContent = old;
+          var ok = !!(j && j.ok);
+          toast(ok ? '已打开面板窗口' : ((j && j.msg) || '打开失败'), !ok);
+        })
+        .catch(function(e){
+          b.disabled = false; b.textContent = old;
+          toast('打开失败：' + e.message, true);
+        });
     };
     $('btnSettingsReload').onclick = openSettings;
     setSaveState('已读取','clean');
