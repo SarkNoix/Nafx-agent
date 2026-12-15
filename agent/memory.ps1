@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx · 经验记忆
 #  模型训不动，但可以记事。任务失败了把教训写下来，
 #  下次遇到类似的先查一遍，就不会在同一个地方摔两次。
@@ -9,7 +9,7 @@ $script:MemoryDir = $null
 function Set-MemoryDir {
     param([string]$Path)
     $script:MemoryDir = $Path
-    if (-not (Test-Path $script:MemoryDir)) {
+    if (-not (Test-Path -LiteralPath $script:MemoryDir)) {
         New-Item -ItemType Directory -Force -Path $script:MemoryDir | Out-Null
     }
 }
@@ -232,9 +232,9 @@ function Add-Lesson {
 
     # 去重：同样的话不重复记
     $path = Get-LessonPath
-    if (Test-Path $path) {
+    if (Test-Path -LiteralPath $path) {
         try {
-            foreach ($line in @(Get-Content $path -Encoding UTF8)) {
+            foreach ($line in @(Get-Content -LiteralPath $path -Encoding UTF8)) {
                 if (-not $line.Trim()) { continue }
                 $o = $line | ConvertFrom-Json
                 if ($o.mistake -eq $Mistake -and $o.fix -eq $Fix) { return $false }
@@ -270,11 +270,11 @@ function Get-Lessons {
         [array]$RejectTools = @()
     )
     $path = Get-LessonPath
-    if (-not (Test-Path $path)) { return @() }
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
 
     $all = @()
     try {
-        foreach ($line in @(Get-Content $path -Encoding UTF8)) {
+        foreach ($line in @(Get-Content -LiteralPath $path -Encoding UTF8)) {
             if (-not $line.Trim()) { continue }
             try { $all += ($line | ConvertFrom-Json) } catch { }
         }
@@ -341,9 +341,9 @@ function Add-LessonHit {
     param([array]$Lessons)
     if (-not $Lessons -or $Lessons.Count -eq 0) { return }
     $path = Get-LessonPath
-    if (-not (Test-Path $path)) { return }
+    if (-not (Test-Path -LiteralPath $path)) { return }
     try {
-        $lines = @(Get-Content $path -Encoding UTF8)
+        $lines = @(Get-Content -LiteralPath $path -Encoding UTF8)
         $out = @()
         foreach ($line in $lines) {
             if (-not $line.Trim()) { continue }
@@ -355,7 +355,10 @@ function Add-LessonHit {
                 $out += ($o | ConvertTo-Json -Compress)
             } catch { $out += $line }
         }
-        [IO.File]::WriteAllLines($path, $out, (New-Object Text.UTF8Encoding($false)))
+        # 原子写：命中次数写一半失败会把整份教训库截断，下次检索就全空了
+        $memTmp = $path + '.tmp'
+        [IO.File]::WriteAllLines($memTmp, $out, (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $memTmp -Destination $path -Force
     } catch { }
 }
 
@@ -457,7 +460,7 @@ function Get-MemoryStats {
     $tasks = 0
     $lp = Get-LessonPath
     $tp = Get-TaskLogPath
-    if (Test-Path $lp) { $lessons = @(Get-Content $lp -Encoding UTF8 | Where-Object { $_.Trim() }).Count }
-    if (Test-Path $tp) { $tasks = @(Get-Content $tp -Encoding UTF8 | Where-Object { $_.Trim() }).Count }
+    if (Test-Path -LiteralPath $lp) { $lessons = @(Get-Content -LiteralPath $lp -Encoding UTF8 | Where-Object { $_.Trim() }).Count }
+    if (Test-Path -LiteralPath $tp) { $tasks = @(Get-Content -LiteralPath $tp -Encoding UTF8 | Where-Object { $_.Trim() }).Count }
     return [pscustomobject]@{ Lessons = $lessons; Tasks = $tasks }
 }

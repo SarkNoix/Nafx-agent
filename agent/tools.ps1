@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  本地 AI 智能体 · 工具实现
 #  所有文件操作被限制在 $AiRoot 目录内（沙箱）
 # ============================================================
@@ -13,6 +13,7 @@ $script:RunTimeout = 30       # 运行 bat/ps1 的超时秒数
 $script:SysInfoCache = $null  # sys_info 的 60 秒缓存（CIM 查询很慢）
 $script:AiAllowAnyPath = $false   # 允许任意绝对路径（默认关，只许 workspace）
 $script:AiAllowDesktop = $false   # 额外允许桌面（自主模式打开）
+$script:AiAllowGui = $false       # 允许打开程序/操作窗口；由 Set-AiRoot 按 config.allowGui 设置
 # 本文件所在目录（find 手册用）
 $script:ToolDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 
@@ -20,7 +21,7 @@ $script:ToolDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent
 $script:MemoryReady = $false
 try {
     $memMod = Join-Path $script:ToolDir 'memory.ps1'
-    if (Test-Path $memMod) {
+    if (Test-Path -LiteralPath $memMod) {
         . $memMod
         Set-MemoryDir (Join-Path $script:ToolDir 'memory')
         $script:MemoryReady = $true
@@ -31,28 +32,28 @@ try {
 $script:WebReady = $false
 try {
     $webMod = Join-Path $script:ToolDir 'webtools.ps1'
-    if (Test-Path $webMod) { . $webMod; $script:WebReady = $true }
+    if (Test-Path -LiteralPath $webMod) { . $webMod; $script:WebReady = $true }
 } catch { $script:WebReady = $false }
 
 # 网络调试工具（抓包 / 代理 / 发包 / 端口）单独一个模块
 $script:NetReady = $false
 try {
     $netMod = Join-Path $script:ToolDir 'nettools.ps1'
-    if (Test-Path $netMod) { . $netMod; $script:NetReady = $true }
+    if (Test-Path -LiteralPath $netMod) { . $netMod; $script:NetReady = $true }
 } catch { $script:NetReady = $false }
 
 # 模型专属文件查看器/编辑器/运行器
 $script:EditorReady = $false
 try {
     $editorMod = Join-Path $script:ToolDir 'editor.ps1'
-    if (Test-Path $editorMod) { . $editorMod; $script:EditorReady = $true }
+    if (Test-Path -LiteralPath $editorMod) { . $editorMod; $script:EditorReady = $true }
 } catch { $script:EditorReady = $false }
 
 # Git 工具
 $script:GitReady = $false
 try {
     $gitMod = Join-Path $script:ToolDir 'git.ps1'
-    if (Test-Path $gitMod) { . $gitMod; $script:GitReady = $true }
+    if (Test-Path -LiteralPath $gitMod) { . $gitMod; $script:GitReady = $true }
 } catch { $script:GitReady = $false }
 
 function Get-ActionPathField {
@@ -105,13 +106,15 @@ function Set-AiRoot {
         [int]$TimeoutSeconds = 30,
         [int]$MaxOutput = 0,
         [switch]$AllowAnyPath,
-        [switch]$AllowDesktop
+        [switch]$AllowDesktop,
+        [switch]$AllowGui
     )
     if (-not [string]::IsNullOrWhiteSpace($Path)) { $script:AiRoot = $Path }
     if ($TimeoutSeconds -gt 0) { $script:RunTimeout = $TimeoutSeconds }
     if ($MaxOutput -gt 0) { $script:MaxOutput = $MaxOutput }
     $script:AiAllowAnyPath = [bool]$AllowAnyPath
     $script:AiAllowDesktop = [bool]$AllowDesktop
+    $script:AiAllowGui = [bool]$AllowGui
 }
 
 function Initialize-AiWorkspace {
@@ -220,7 +223,8 @@ function Resolve-AiPath {
             }
         }
         if (-not $inRoot -and -not $inDesk) {
-            throw "路径越界：$RelPath。只允许操作 workspace 内的文件（桌面也可以，写 Desktop\文件名）。"
+            $deskHint = if ($script:AiAllowDesktop) { '（桌面也可以，写 Desktop\文件名）' } else { '' }
+            throw "路径越界：$RelPath。只允许操作 workspace 内的文件$deskHint。"
         }
         return $full
     }
@@ -319,6 +323,42 @@ function Get-DesktopPath {
 #    删除 / 关机重启 / 改注册表 / 改计划任务 / 改服务 / 下载执行
 #  返回 $null 表示通过，否则返回拒绝原因。
 # ------------------------------------------------------------
+function Find-PythonExe {
+    # 找一台机器上真能用的 python：PATH 里的、常见安装目录、豆包沙箱自带的那份都认。
+    # run_python 和 pdf_read 共用，省得两边各找各的。
+    # $ImportModule 非空时要求那个解释器能 import 指定模块（比如 pypdf）。
+    param([string]$ImportModule = '')
+    $cands = New-Object System.Collections.ArrayList
+    foreach ($cand in @('python', 'python3', 'python.exe')) {
+        $c = Get-Command $cand -ErrorAction SilentlyContinue
+        if ($c -and $c.Source) { [void]$cands.Add($c.Source) }
+    }
+    $patterns = @(
+        'C:\Python312\python.exe',
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Doubao\User Data\sandbox_runtime\bases\*\python\python.exe'),
+        'C:\Python*\python.exe',
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\python.exe')
+    )
+    foreach ($p in $patterns) {
+        try { foreach ($f in @(Get-ChildItem -Path $p -ErrorAction SilentlyContinue)) { [void]$cands.Add($f.FullName) } } catch { }
+    }
+    $seen = @{}
+    foreach ($cand in $cands) {
+        if (-not $cand -or $seen.ContainsKey($cand)) { continue }
+        $seen[$cand] = $true
+        if (-not (Test-Path -LiteralPath $cand)) { continue }
+        if ($ImportModule) {
+            try {
+                & $cand -c ('import ' + $ImportModule) 2>$null | Out-Null
+                if ($LASTEXITCODE -ne 0) { continue }
+            } catch { continue }
+        }
+        return $cand
+    }
+    return $null
+}
+
 function Test-ScriptSafety {
     param([string]$Code)
 
@@ -405,6 +445,11 @@ function Test-ScriptSafety {
         # ---- 补：用户账号操作 ----
         @{ p = '(?i)\b(net\s+user|net\s+localgroup|New-LocalUser|Add-LocalGroupMember)\b';
            r = '脚本在改用户账号，不允许。' }
+        # ---- 补：Python / JScript 里的文件删除（run_python / run_js 也走这张表）----
+        @{ p = '(?i)\b(os\.remove|os\.unlink|os\.rmdir|shutil\.rmtree)\b|\.unlink\s*\(';
+           r = '脚本里有删除操作（os.remove / unlink / rmtree）。要删文件请用 delete_path 工具（会先问你）。' }
+        @{ p = '(?i)\.Delete(File|Folder)\s*\(';
+           r = '脚本用 JScript 直接删除文件，绕过保护，不允许。' }
     )
 
     foreach ($rule in $rules) {
@@ -478,6 +523,100 @@ function Read-AiFileLinesSafe {
     $text = $text.TrimEnd("`r", "`n")
     if ([string]::IsNullOrEmpty($text)) { return @() }
     return @($text -split "`r?`n")
+}
+
+function Get-AiFileReadEncoding {
+    # 给流式读取挑编码：先取前 64KB 试严格 UTF-8，失败按 GBK(936)。
+    # 这样 grep 日志这种大文件不用整份读进内存，也能搜到 GBK 文件里的中文。
+    param([string]$FullPath)
+    try {
+        $fs = [IO.File]::Open($FullPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try {
+            $buf = New-Object byte[] 65536
+            $n = $fs.Read($buf, 0, $buf.Length)
+        } finally { $fs.Dispose() }
+        if ($n -le 0) { return [Text.Encoding]::UTF8 }
+        $off = 0
+        if ($n -ge 3 -and $buf[0] -eq 0xEF -and $buf[1] -eq 0xBB -and $buf[2] -eq 0xBF) { $off = 3 }
+        $strict = New-Object System.Text.UTF8Encoding($false, $true)
+        $len = $n - $off
+        $ok = $false
+        # 缓冲区末尾可能截断一个多字节字符，最多往回退 3 字节再试
+        for ($cut = 0; $cut -le 3; $cut++) {
+            if ($len - $cut -le 0) { break }
+            try { $null = $strict.GetString($buf, $off, $len - $cut); $ok = $true; break } catch { }
+        }
+        if ($ok) { return [Text.Encoding]::UTF8 }
+        return [Text.Encoding]::GetEncoding(936)
+    } catch { return [Text.Encoding]::UTF8 }
+}
+
+function Test-AiPrivateAddress {
+    # 判断一个 IP 是否属于本机/内网/保留网段。
+    param([System.Net.IPAddress]$Address)
+    if (-not $Address) { return $false }
+    if ($Address.IsIPv4MappedToIPv6) { $Address = $Address.MapToIPv4() }
+    if ([System.Net.IPAddress]::IsLoopback($Address)) { return $true }
+    if ($Address.IsIPv6LinkLocal -or $Address.IsIPv6SiteLocal -or $Address.IsIPv6Multicast) { return $true }
+    if ($Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
+        $b = $Address.GetAddressBytes()
+        if ($b[0] -eq 0) { return $true }
+        if ($b[0] -eq 10) { return $true }
+        if ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127) { return $true }
+        if ($b[0] -eq 127) { return $true }
+        if ($b[0] -eq 169 -and $b[1] -eq 254) { return $true }
+        if ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) { return $true }
+        if ($b[0] -eq 192 -and $b[1] -eq 168) { return $true }
+        if ($b[0] -ge 224) { return $true }
+        return $false
+    }
+    if ($Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) {
+        $b = $Address.GetAddressBytes()
+        if ($b[0] -eq 0xFC -or $b[0] -eq 0xFD) { return $true }   # ULA fc00::/7
+        return $false
+    }
+    return $false
+}
+
+function Assert-UrlPublic {
+    # http_request / download_file 共用的 SSRF 守卫：只允许访问公网地址。
+    param([string]$Url)
+    $u = $null
+    try { $u = [Uri]$Url } catch { throw "网址格式不对：$Url" }
+    $h = [string]$u.Host
+    if ($h.EndsWith('.')) { $h = $h.TrimEnd('.') }
+    $hl = $h.ToLowerInvariant()
+    $denyMsg = ("不允许访问本机或内网地址（" + $h + "）。只能访问公网地址；要查本机信息用 sys_info / net_stat 这些工具。")
+    if ($hl -eq 'localhost' -or $hl.EndsWith('.localhost') -or $hl.EndsWith('.local') -or $hl.EndsWith('.internal')) {
+        throw $denyMsg
+    }
+    $ip = $null
+    if ([System.Net.IPAddress]::TryParse($h.Trim('[',']'), [ref]$ip)) {
+        if (Test-AiPrivateAddress $ip) { throw $denyMsg }
+        return
+    }
+    # 域名：解析一次，任意一个解析地址落在内网就拒（防 127.1 / 十进制 IP / DNS 指向内网）
+    try {
+        foreach ($a in [System.Net.Dns]::GetHostAddresses($h)) {
+            if (Test-AiPrivateAddress $a) { throw $denyMsg }
+        }
+    } catch [System.Net.Sockets.SocketException] {
+        # 解析失败就交给真正的请求去报错
+    }
+}
+
+function Backup-AiFile {
+    # 改文件前留一份到 .backup：所有会改内容的工具统一走这里（原来只有 write_file 有）。
+    # 文件不存在（新建）就什么都不做。备份失败不挡主流程。
+    param([string]$FullPath)
+    try {
+        if (-not (Test-Path -LiteralPath $FullPath -PathType Leaf)) { return }
+        $bkDir = Join-Path $script:AiRoot '.backup'
+        if (-not (Test-Path -LiteralPath $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
+        $bkName = (Split-Path $FullPath -Leaf) + '.' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
+        Copy-Item -LiteralPath $FullPath -Destination (Join-Path $bkDir $bkName) -Force -ErrorAction SilentlyContinue
+        Remove-OldBackup
+    } catch { }
 }
 
 function Remove-OldBackup {
@@ -642,39 +781,31 @@ function Get-AiDirSizeFast {
 
 function Read-AiFilePreview {
     # 一次读完拿两样东西：开头 N 行 + 总行数。
-    # read_file 的大文件分支原来分两趟（Read-AiFileHead 读一遍、Get-FileLineCountFast 再读一遍），
-    # 5MB 的文件等于读 10MB。合成一趟能省一半时间。
+    # 行数走字节数（不解码、省内存）；开头几行用探测出的编码单独读
+    # （原来按 UTF-8 解，GBK 大文件的开头预览全是乱码）。
     param([string]$FullPath, [int]$MaxLines = 8)
-    $headLines = New-Object System.Collections.ArrayList
+    $count = 0
     $fs = [IO.File]::OpenRead($FullPath)
     try {
         $buf = New-Object byte[] 65536
-        $count = 0
         $lastByte = 0
-        $tail = New-Object System.Text.StringBuilder
         while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
             $chunk = [Text.Encoding]::UTF8.GetString($buf, 0, $n)
             $count += $chunk.Length - $chunk.Replace("`n", '').Length
             $lastByte = $buf[$n - 1]
-            # 只要开头几行：按块累积，凑够 MaxLines 行或超过 8KB 就停止累积
-            if ($headLines.Count -lt $MaxLines -and $tail.Length -lt 8192) {
-                [void]$tail.Append($chunk)
-                while ($headLines.Count -lt $MaxLines) {
-                    $s = $tail.ToString()
-                    $idx = $s.IndexOf("`n")
-                    if ($idx -lt 0) { break }
-                    [void]$headLines.Add($s.Substring(0, $idx).TrimEnd("`r"))
-                    [void]$tail.Remove(0, $idx + 1)
-                }
-            }
         }
         if ($lastByte -ne 10 -and $fs.Length -gt 0) { $count++ }
-        # 文件行数不足 MaxLines 时，残留部分就是最后一行
-        if ($headLines.Count -lt $MaxLines -and $tail.Length -gt 0) {
-            [void]$headLines.Add($tail.ToString().TrimEnd("`r`n"))
-        }
-        return @{ Head = ($headLines -join "`n"); Lines = $count }
     } finally { $fs.Close() }
+    $headLines = New-Object System.Collections.ArrayList
+    try {
+        $sr = New-Object IO.StreamReader($FullPath, (Get-AiFileReadEncoding $FullPath), $true)
+        try {
+            for ($i = 0; $i -lt $MaxLines -and -not $sr.EndOfStream; $i++) {
+                [void]$headLines.Add($sr.ReadLine())
+            }
+        } finally { $sr.Close() }
+    } catch { }
+    return @{ Head = ($headLines -join "`n"); Lines = $count }
 }
 
 function Read-AiFileHead {
@@ -683,7 +814,7 @@ function Read-AiFileHead {
     # 只为给模型看前 550 个字符 —— 一个 400KB 的日志就是白读 400KB。
     param([string]$FullPath, [int]$MaxLines = 8, [int]$MaxChars = 550)
     $headLines = New-Object System.Collections.ArrayList
-    $sr = New-Object IO.StreamReader($FullPath, [Text.Encoding]::UTF8, $true)
+    $sr = New-Object IO.StreamReader($FullPath, (Get-AiFileReadEncoding $FullPath), $true)
     try {
         for ($i = 0; $i -lt $MaxLines -and -not $sr.EndOfStream; $i++) {
             [void]$headLines.Add($sr.ReadLine())
@@ -808,7 +939,7 @@ function Search-AiDirContent {
         $pending = 0
         $before = New-Object System.Collections.ArrayList
         try {
-            $sr = New-Object IO.StreamReader($fp, [Text.Encoding]::UTF8, $true)
+            $sr = New-Object IO.StreamReader($fp, (Get-AiFileReadEncoding $fp), $true)
             try {
                 while ($null -ne ($line = $sr.ReadLine())) {
                     $lineNo++
@@ -874,7 +1005,14 @@ function Write-AiFileText([string]$fullPath, [string]$text) {
 }
 
 function Write-AiFileLines([string]$fullPath, [string[]]$lines) {
-    Write-AiFileText $fullPath (($lines -join "`r`n") + "`r`n")
+    # 换行符跟随原文件：原来是 LF 就继续写 LF，
+    # 不能因为 set_line 改了一行就把整个文件悄悄改成 CRLF。
+    $nl = "`r`n"
+    try {
+        $raw = [IO.File]::ReadAllText($fullPath)
+        if ($raw.Length -gt 0 -and -not $raw.Contains("`r`n") -and $raw.Contains("`n")) { $nl = "`n" }
+    } catch { }
+    Write-AiFileText $fullPath (($lines -join $nl) + $nl)
 }
 
 # 在多本手册里找最相关的一节：
@@ -976,31 +1114,25 @@ function Invoke-AiTool {
                 }
                 # 覆盖已有文件前先留一份，模型改错了还能找回来
                 if ((Test-Path -LiteralPath $full) -and -not (Test-Path -LiteralPath $full -PathType Container)) {
-                    try {
-                        $bkDir = Join-Path $script:AiRoot '.backup'
-                        if (-not (Test-Path $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
-                        $bkName = (Split-Path $full -Leaf) + '.' + (Get-Date -Format 'yyyyMMdd_HHmmss')
-                        Copy-Item -LiteralPath $full -Destination (Join-Path $bkDir $bkName) -Force -ErrorAction SilentlyContinue
-                        Remove-OldBackup
-                    } catch { }
+                    Backup-AiFile $full
                 }
                 # 不要把命令报错当成结果写进文件
                 if ($content -match '不是内部或外部命令|无法识别|--- 错误输出 ---|is not recognized as') {
                     throw '内容里是命令的报错信息，不能写进文件。请先修正命令，或改用 read_file 直接读文件。'
                 }
                 $dir = Split-Path $full -Parent
-                if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 
                 # 如果同名位置是个目录（多半是之前误用 make_dir 建错了），
                 # 不删它也不报错，而是把内容写成"这个目录里的同名文件"，
                 # 并明确告诉模型改成了哪里，免得它反复撞 Access denied。
                 $fixedFrom = ''
-                if (Test-Path $full -PathType Container) {
+                if (Test-Path -LiteralPath $full -PathType Container) {
                     $leafName = Split-Path $full -Leaf
                     $fixedFrom = Get-RelDisplay $full
                     $full = Join-Path $full $leafName
                     $dir = Split-Path $full -Parent
-                    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
                 }
 
                 # 编码按脚本类型分开处理，这两者需求正好相反：
@@ -1054,24 +1186,28 @@ function Invoke-AiTool {
             'append_file' {
                 $full = Resolve-AiPath $Action.path
                 Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
-                if (-not (Test-Path $full)) { throw "文件不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$($Action.path)" }
                 $content = [string]$Action.content
                 # 统一走 Get-AiFileEncoding：对 .ps1 会保留 BOM，
                 # 否则往脚本里追加一行就把它的 BOM 丢了，下次运行中文全乱
                 $enc = Get-AiFileEncoding $full
                 $old = Read-AiFileTextSafe $full
+                Backup-AiFile $full
+                # 换行符跟随原文件：LF 文件里不能塞 CRLF，否则追加几次整个文件就变成混合换行
+                $nl = if ($old.Contains("`r`n")) { "`r`n" } else { "`n" }
                 # 原文件已经以换行结尾时不能再补一个，否则每追加一次就多一个空行。
                 # 写 JSONL/CSV 时这会直接变成脏数据（一条空记录），
                 # 而模型看到「已追加」完全不会怀疑。
-                $sep = if ($old.Length -eq 0 -or $old.EndsWith("`n")) { '' } else { "`r`n" }
-                [IO.File]::WriteAllText($full, $old + $sep + $content, $enc)
+                $sep = if ($old.Length -eq 0 -or $old.EndsWith("`n")) { '' } else { $nl }
+                # 原子写：写一半被打断时原文件仍是完整的
+                Write-AiFileAtomic $full ($old + $sep + $content) $enc
                 return "已追加到 $(Get-RelDisplay $full)"
             }
 
             'set_line' {
                 $full = Resolve-AiPath $Action.path
                 Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
-                if (-not (Test-Path $full)) {
+                if (-not (Test-Path -LiteralPath $full)) {
                     # 小模型最常见的死循环：文件还没建就想改行，然后跑去 make_dir 建同名目录。
                     # 提示必须点名 write_file，否则它看不懂该改用哪个工具。
                     throw "文件不存在：$($Action.path)。要新建就直接用 write_file，把完整内容一次写进去（会自动建目录）；不要用 make_dir 建同名目录，那不是文件。"
@@ -1086,6 +1222,7 @@ function Invoke-AiTool {
                     throw "文件现在只有 $($lines.Count) 行，不能直接写到第 $n 行。要追加就写第 $($lines.Count + 1) 行。"
                 }
                 $enc = Get-AiFileEncoding $full
+                Backup-AiFile $full
                 if ($n -eq $lines.Count + 1) {
                     $all = @($lines) + @($newText)
                     Write-AiFileLines $full $all
@@ -1113,7 +1250,7 @@ function Invoke-AiTool {
                 if ($Action.path -match '\.(txt|md|log|csv|jsonl|json|ps1|bat|ini|xml|html|ya?ml)$') {
                     throw "make_dir 是建目录的，而 $($Action.path) 是文件名。要写文件请直接用 write_file，path 填这个文件名、content 填内容。"
                 }
-                if (Test-Path $full) {
+                if (Test-Path -LiteralPath $full) {
                     if ((Get-Item -LiteralPath $full) -is [System.IO.DirectoryInfo]) { return "$($Action.path) 已经存在了" }
                     throw "已经有一个同名文件：$($Action.path)"
                 }
@@ -1126,7 +1263,7 @@ function Invoke-AiTool {
             'find_files' {
                 # 按通配符找文件。比 run_cmd(dir /b *关键词*) 好在：能递归、输出带大小、不用记 cmd 语法
                 $dir = Resolve-AiPath $Action.path
-                if (-not (Test-Path $dir)) { throw "目录不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $dir)) { throw "目录不存在：$($Action.path)" }
                 # pattern 可能写在 command / find / filter 任何一个字段里。
                 # 实测模型想找 "*.txt" "*.ps1" 时经常只传 path 不传 pattern，
                 # 于是每次都拿到同一个全量列表，它以为没进展，就反复调 —— 变成绕圈。
@@ -1183,7 +1320,7 @@ function Invoke-AiTool {
             'file_info' {
                 # 看文件/目录的基本信息。以前要 run_cmd(dir 文件) 然后自己解析
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "不存在：$($Action.path)" }
                 $it = Get-Item -LiteralPath $full
                 if ($it.PSIsContainer) {
                     # 目录体积别再走 Get-ChildItem -Recurse —— 每个文件都要造一个
@@ -1201,6 +1338,7 @@ function Invoke-AiTool {
             'move_path' {
                 # 移动 / 重命名。目标路径填在 command 里
                 $src = Resolve-AiPath $Action.path
+                Assert-CanWrite -Full $src -RelPath ([string]$Action.path)
                 # 目标路径字段名兼容。
                 # schema 里目标叫 command（沿用了通用"命令"字段），
                 # 但模型直觉会写 dst / to / target —— 实测「按类型归类」时
@@ -1217,20 +1355,20 @@ function Invoke-AiTool {
                            '别用 write_file 新建 —— 那是造空文件，不是挪。')
                 }
                 # 先把 $dst 算出来，后面所有判断都要用它。
-                # 之前 $dst = Resolve-AiPath 写在 Test-Path $dst 之后，
+                # 之前 $dst = Resolve-AiPath 写在 Test-Path -LiteralPath $dst 之后，
                 # 等于拿一个空变量去判断，永远不成立。
                 $dst = Resolve-AiPath $dstRel
                 Assert-CanWrite -Full $dst -RelPath $dstRel
 
-                if (-not (Test-Path $src)) {
+                if (-not (Test-Path -LiteralPath $src)) {
                     # 源没了但目标在 —— 多半是它自己刚才已经挪过了。
-                    if (Test-Path $dst) {
+                    if (Test-Path -LiteralPath $dst) {
                         return ("这个文件已经挪过了：" + (Get-RelDisplay $dst) + " 就是它的新位置（源已不在）。" +
                                 "别再动它，接着处理下一个文件。")
                     }
                     throw "源不存在：$($Action.path)"
                 }
-                if (Test-Path $dst) {
+                if (Test-Path -LiteralPath $dst) {
                     # 目标位置已经有东西了 —— 但这不代表源文件已经归好。
                     # 之前这里返回「不用再挪了，已经归到位」，是错的：
                     # 实测把 hello.txt 往 logs/ 挪，logs/ 里已经有别的文件叫 hello.txt，
@@ -1241,7 +1379,7 @@ function Invoke-AiTool {
                            "换个目标路径（比如换个目录名），或者先挪走那个占位的文件。")
                 }
                 $d = Split-Path $dst -Parent
-                if ($d -and -not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+                if ($d -and -not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
                 Move-Item -LiteralPath $src -Destination $dst -Force
                 return "已移动 $(Get-RelDisplay $src) → $(Get-RelDisplay $dst)"
             }
@@ -1251,11 +1389,11 @@ function Invoke-AiTool {
                 $src = Resolve-AiPath $Action.path
                 $dstRel = [string]$Action.command
                 if ([string]::IsNullOrWhiteSpace($dstRel)) { throw 'command 里要填目标路径' }
-                if (-not (Test-Path $src)) { throw "源不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $src)) { throw "源不存在：$($Action.path)" }
                 $dst = Resolve-AiPath $dstRel
                 Assert-CanWrite -Full $dst -RelPath $dstRel
                 $d = Split-Path $dst -Parent
-                if ($d -and -not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+                if ($d -and -not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
                 Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
                 return "已复制 $(Get-RelDisplay $src) → $(Get-RelDisplay $dst)"
             }
@@ -1265,13 +1403,13 @@ function Invoke-AiTool {
                 # path 给目录时也认：跨文件递归搜，输出「文件 → 行号」。以前这里直接报
                 # 「搜目录用 skill」，但 skill 未必装着，模型就只能自己写脚本绕。
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "文件不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$($Action.path)" }
                 $kw = [string]$Action.command
                 if ([string]::IsNullOrWhiteSpace($kw)) { throw 'command 里要填要找的关键词' }
                 $ctx = 0
                 $tryN = 0
                 if ([int]::TryParse([string]$Action.content, [ref]$tryN) -and $tryN -gt 0) { $ctx = [Math]::Min($tryN, 5) }
-                if (Test-Path $full -PathType Container) {
+                if (Test-Path -LiteralPath $full -PathType Container) {
                     # 目录模式：可选用 find/filter/pattern 缩扩展名，默认所有文本文件
                     $extPat = [string]$Action.find
                     if ([string]::IsNullOrWhiteSpace($extPat)) { $extPat = [string]$Action.filter }
@@ -1295,7 +1433,7 @@ function Invoke-AiTool {
                 $before = New-Object System.Collections.ArrayList
                 $pending = 0
                 $lnNo = 0
-                $sr = New-Object IO.StreamReader($full, [Text.Encoding]::UTF8, $true)
+                $sr = New-Object IO.StreamReader($full, (Get-AiFileReadEncoding $full), $true)
                 try {
                     while ($null -ne ($line = $sr.ReadLine())) {
                         $lnNo++
@@ -1339,8 +1477,8 @@ function Invoke-AiTool {
             'hash_file' {
                 # 算文件哈希。用来判断两个文件是不是一模一样（比逐字节快）
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "不存在：$($Action.path)" }
-                if (Test-Path $full -PathType Container) { throw "$($Action.path) 是目录。算目录里所有文件的哈希用 skill(find_duplicates)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "不存在：$($Action.path)" }
+                if (Test-Path -LiteralPath $full -PathType Container) { throw "$($Action.path) 是目录。算目录里所有文件的哈希用 skill(find_duplicates)" }
                 $algo = [string]$Action.command
                 if ([string]::IsNullOrWhiteSpace($algo)) { $algo = 'sha256' }
                 $algo = $algo.Trim().ToUpperInvariant().Replace('-','')
@@ -1353,8 +1491,8 @@ function Invoke-AiTool {
             'read_lines' {
                 # 按行号范围读。大文件用这个分段看，比 read_file 截断后瞎猜好
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "文件不存在：$($Action.path)" }
-                if (Test-Path $full -PathType Container) { throw "$($Action.path) 是目录，不是文件" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$($Action.path)" }
+                if (Test-Path -LiteralPath $full -PathType Container) { throw "$($Action.path) 是目录，不是文件" }
                 $from = 1
                 $tryFrom = 0
                 if ([int]::TryParse([string]$Action.command, [ref]$tryFrom) -and $tryFrom -gt 0) { $from = $tryFrom }
@@ -1373,7 +1511,7 @@ function Invoke-AiTool {
                     $sb2 = New-Object System.Text.StringBuilder
                     [void]$sb2.AppendLine("$(Get-RelDisplay $full) 第 $from-$to 行（共 $total 行，大文件流式读取）：")
                     [void]$sb2.AppendLine('')
-                    $sr = New-Object IO.StreamReader($full, [Text.Encoding]::UTF8, $true)
+                    $sr = New-Object IO.StreamReader($full, (Get-AiFileReadEncoding $full), $true)
                     try {
                         $ln = 0
                         while ($ln -lt $from - 1 -and -not $sr.EndOfStream) { [void]$sr.ReadLine(); $ln++ }
@@ -1493,28 +1631,7 @@ function Invoke-AiTool {
                 #   http_request(url="http://169.254.169.254/...")     云主机元数据
                 # 这就是 SSRF（让服务器代替攻击者访问内部资源）。
                 #
-                # 取 host 部分来判断。先剥掉协议、再剥掉端口和路径。
-                # ⚠ IPv6 带方括号（http://[::1]/），先单独抠出来再处理端口，
-                # 否则 [/:?#] 会在 IPv6 的冒号处把 host 截断成 "[", 判断失效。
-                $ssrfHost = $url -replace '^https?://', ''
-                if ($ssrfHost -match '^\[([^\]]+)\]') {
-                    $ssrfHost = $matches[1]
-                } else {
-                    $ssrfHost = $ssrfHost -replace '[/?#].*$', ''
-                    $ssrfHost = $ssrfHost -replace ':\d+$', ''
-                }
-                $ssrfHost = $ssrfHost.Trim()
-                $ssrfHit = $false
-                if ($ssrfHost -match '^(?i)(localhost|.*\.localhost|.*\.local|.*\.internal)$') { $ssrfHit = $true }
-                elseif ($ssrfHost -match '^(?i)(0\.0\.0\.0|127\.\d+\.\d+\.\d+|::1|::$)') { $ssrfHit = $true }
-                elseif ($ssrfHost -match '^10\.\d+\.\d+\.\d+$') { $ssrfHit = $true }
-                elseif ($ssrfHost -match '^192\.168\.\d+\.\d+$') { $ssrfHit = $true }
-                elseif ($ssrfHost -match '^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$') { $ssrfHit = $true }
-                elseif ($ssrfHost -match '^169\.254\.\d+\.\d+$') { $ssrfHit = $true }
-                elseif ($ssrfHost -match '^(?i)fe80:|^fc|^fd') { $ssrfHit = $true }
-                if ($ssrfHit) {
-                    throw ("不允许访问本机或内网地址（" + $ssrfHost + "）。http_request 只能访问公网。要查本机信息用 sys_info / net_stat 这些工具。")
-                }
+                Assert-UrlPublic $url
 
                 $method = ([string]$Action.method).Trim().ToUpperInvariant()
                 if (-not $method) { $method = 'GET' }
@@ -1531,7 +1648,10 @@ function Invoke-AiTool {
                 if ($Action.headers) {
                     $h = $Action.headers
                     if ($h -is [string]) {
-                        if (-not [string]::IsNullOrWhiteSpace($h)) { $h = $h | ConvertFrom-Json }
+                        if (-not [string]::IsNullOrWhiteSpace($h)) {
+                            try { $h = $h | ConvertFrom-Json }
+                            catch { throw 'headers 不是合法 JSON。写成对象字符串，例如 {"Authorization":"Bearer xx"}；不要写成 key=value' }
+                        }
                         else { $h = $null }
                     }
                     if ($h) {
@@ -1635,31 +1755,7 @@ function Invoke-AiTool {
                 # agent 是 launcher 早就起着的进程，PATH 是启动那一刻的快照，
                 # 里面可能是个没装 pypdf 的解释器，甚至是个别名壳。
                 # 所以逐个试，谁 import pypdf 成功就用谁。
-                $py = $null
-                $cands = @()
-                foreach ($cand in @('python', 'python3', 'python.exe')) {
-                    $c = Get-Command $cand -ErrorAction SilentlyContinue
-                    if ($c -and $c.Source) { $cands += $c.Source }
-                }
-                # 常见安装位置兜底（含豆包沙箱自带的那份 python）
-                $patterns = @(
-                    (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe'),
-                    (Join-Path $env:LOCALAPPDATA 'Doubao\User Data\sandbox_runtime\bases\*\python\python.exe'),
-                    'C:\Python*\python.exe',
-                    (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\python.exe')
-                )
-                foreach ($p in $patterns) {
-                    try { $cands += @(Get-ChildItem -Path $p -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) } catch { }
-                }
-                $seen = @{}
-                foreach ($cand in $cands) {
-                    if (-not $cand -or $seen.ContainsKey($cand)) { continue }
-                    $seen[$cand] = $true
-                    try {
-                        & $cand -c 'import pypdf' 2>$null | Out-Null
-                        if ($LASTEXITCODE -eq 0) { $py = $cand; break }
-                    } catch { }
-                }
+                $py = Find-PythonExe -ImportModule 'pypdf'
                 if (-not $py) {
                     throw '没找到能用的 python（需要 python + pypdf）。文本文件用 read_file；要装的话：python -m pip install pypdf'
                 }
@@ -1706,12 +1802,23 @@ for i in sel:
 print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut}, ensure_ascii=False))
 '@
                 [IO.File]::WriteAllText($tmpPy, $pySrc, (New-Object Text.UTF8Encoding($false)))
+                $oldPyEnc = $env:PYTHONIOENCODING
                 try {
-                    $raw = & $py $tmpPy $full $pages $maxChars 2>&1 | Out-String
+                    # 走统一子进程封装：畸形 PDF 解析卡住时有超时兜底；
+                    # 输出按 UTF-8 解（PYTHONIOENCODING=utf-8），中文不再乱码。
+                    $env:PYTHONIOENCODING = 'utf-8'
+                    $raw = Invoke-ChildScript -FilePath $py -CommandLine ('"' + $tmpPy + '" "' + $full + '" "' + $pages + '" ' + $maxChars) -Enc ([Text.Encoding]::UTF8) -Label 'pdf_read'
+                    $raw = [string]$raw
+                    # Invoke-ChildScript 会带「运行 … 结束，退出码 0 / --- 标准输出 ---」外壳，
+                    # 真正的 JSON 是那行以 { 开头的内容，单独挑出来再解析。
+                    $jsonLine = @($raw -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)
+                    if ($jsonLine.Count -gt 0) { $raw = ([string]$jsonLine[0]).Trim() } else { $raw = $raw.Trim() }
+                } catch {
+                    throw "PDF 解析跑失败了：$($_.Exception.Message)"
                 } finally {
                     Remove-Item -LiteralPath $tmpPy -Force -ErrorAction SilentlyContinue
+                    if ($null -eq $oldPyEnc) { Remove-Item Env:PYTHONIOENCODING -ErrorAction SilentlyContinue } else { $env:PYTHONIOENCODING = $oldPyEnc }
                 }
-                $raw = $raw.Trim()
                 $obj = $null
                 try { $obj = $raw | ConvertFrom-Json } catch { }
                 if (-not $obj) {
@@ -1758,11 +1865,12 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             'zip_list' {
                 # 不解压，先看压缩包里有什么
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "不存在：$($Action.path)" }
-                if (Test-Path $full -PathType Container) { throw "$($Action.path) 是目录。要打包用 skill(zip_dir)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "不存在：$($Action.path)" }
+                if (Test-Path -LiteralPath $full -PathType Container) { throw "$($Action.path) 是目录。要打包用 skill(zip_dir)" }
                 if ($full -notmatch '\.(zip|docx|xlsx|pptx|jar|apk)$') { throw "这个格式读不了清单（只支持 zip 系）。要看内容就 unzip 解出来" }
                 Add-Type -AssemblyName System.IO.Compression.FileSystem
-                $zip = [IO.Compression.ZipFile]::OpenRead($full)
+                try { $zip = [IO.Compression.ZipFile]::OpenRead($full) }
+                catch { throw "打不开这个压缩包（可能损坏或不是 zip 格式）：$($_.Exception.Message)" }
                 try {
                     $items = @($zip.Entries)
                     $sb = New-Object System.Text.StringBuilder
@@ -1784,8 +1892,8 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $bRel = [string]$Action.command
                 if ([string]::IsNullOrWhiteSpace($bRel)) { throw 'command 里要填第二个文件的路径' }
                 $b = Resolve-AiPath $bRel
-                if (-not (Test-Path $a)) { throw "不存在：$($Action.path)" }
-                if (-not (Test-Path $b)) { throw "不存在：$bRel" }
+                if (-not (Test-Path -LiteralPath $a)) { throw "不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $b)) { throw "不存在：$bRel" }
                 $la = @(Read-AiFileLinesSafe $a)
                 $lb = @(Read-AiFileLinesSafe $b)
                 if ($la.Count -eq $lb.Count) {
@@ -1819,15 +1927,17 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             'json_format' {
                 # 美化（缩进）或压缩 JSON。command 填 pretty 或 compact
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "不存在：$($Action.path)" }
                 $mode = ([string]$Action.command).Trim().ToLowerInvariant()
                 if ([string]::IsNullOrWhiteSpace($mode)) { $mode = 'pretty' }
-                $raw = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8)
+                $raw = Read-AiFileTextSafe $full
                 $obj = $null
                 try { $obj = $raw | ConvertFrom-Json } catch { throw "不是合法 JSON：$($_.Exception.Message)" }
                 $out = if ($mode -eq 'compact') { $obj | ConvertTo-Json -Depth 20 -Compress } else { $obj | ConvertTo-Json -Depth 20 }
                 $save = [string]$Action.content
                 if ($save -eq '1' -or $save -match '^(?i)(yes|true|写入)') {
+                    Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
+                    Backup-AiFile $full
                     Write-AiFileText $full $out
                     return "已把 $(Get-RelDisplay $full) 写成 $mode 格式"
                 }
@@ -1838,11 +1948,11 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             'csv_preview' {
                 # 先看 CSV 长什么样：列名 + 前几行。不解全表
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "不存在：$($Action.path)" }
                 $n = 8
                 $tryN = 0
                 if ([int]::TryParse([string]$Action.command, [ref]$tryN) -and $tryN -gt 0) { $n = [Math]::Min($tryN, 50) }
-                $rows = @(Get-Content -LiteralPath $full -Encoding UTF8 -TotalCount ($n + 1))
+                $rows = @(Read-AiFileLinesSafe $full | Select-Object -First ($n + 1))
                 if ($rows.Count -eq 0) { return "文件是空的" }
                 $cols = @(Split-CsvLine ([string]$rows[0]))
                 $cols = @($cols | ForEach-Object { $_.Trim() })
@@ -1887,21 +1997,34 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 # 把网址上的文件存到本地。path 填网址，command 填存到哪（留空用原文件名）
                 $url = ([string]$Action.path).Trim()
                 if ($url -notmatch '^https?://') { throw 'path 要填 http:// 或 https:// 开头的网址' }
+                Assert-UrlPublic $url
                 $dstRel = ([string]$Action.command).Trim()
                 if ([string]::IsNullOrWhiteSpace($dstRel)) {
-                    $leaf = ($url -split '[/\\?]' | Where-Object { $_ } | Select-Object -Last 1)
-                    if (-not $leaf) { $leaf = 'download.bin' }
+                    # 从网址里取文件名：先砍掉 ?query 和 #fragment，再解码 %xx，
+                    # 去掉 Windows 文件名里不许出现的字符，免得存出一个非法文件名。
+                    $uNoQ = ([string]$url).Split('#')[0].Split('?')[0].TrimEnd('/')
+                    $leaf = $uNoQ.Substring($uNoQ.LastIndexOf('/') + 1)
+                    try { $leaf = [Uri]::UnescapeDataString($leaf) } catch { }
+                    $leaf = ($leaf -replace '[<>:"|?*\\/]', '_').Trim().TrimEnd('.')
+                    if ([string]::IsNullOrWhiteSpace($leaf)) { $leaf = 'download.bin' }
                     $dstRel = $leaf
                 }
                 $dst = Resolve-AiPath $dstRel
                 Assert-CanWrite -Full $dst -RelPath $dstRel
                 $d = Split-Path $dst -Parent
-                if ($d -and -not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+                if ($d -and -not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
                 $ProgressPreference = 'SilentlyContinue'
-                Invoke-WebRequest -Uri $url -OutFile $dst -UseBasicParsing -TimeoutSec 120
+                $dstExisted = Test-Path -LiteralPath $dst
+                try {
+                    Invoke-WebRequest -Uri $url -OutFile $dst -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+                } catch {
+                    throw ("下载失败：" + $_.Exception.Message + "。检查网址和网络；也可以先用 http_request 看看返回码。")
+                }
+                if (-not (Test-Path -LiteralPath $dst)) { throw "下载请求结束了，但文件没落盘：$dstRel" }
                 $sz = (Get-Item -LiteralPath $dst).Length
                 $szTxt = Get-SizeText $sz
-                return "已下载到 $(Get-RelDisplay $dst)（$szTxt）"
+                $overWarn = if ($dstExisted) { '（覆盖了原有同名文件）' } else { '' }
+                return "已下载到 $(Get-RelDisplay $dst)$overWarn（$szTxt）"
             }
 
             'env_get' {
@@ -1922,6 +2045,10 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 }
                 $val = [Environment]::GetEnvironmentVariable($name)
                 if ([string]::IsNullOrEmpty($val)) { return "环境变量 $name 不存在或为空" }
+                # PATH 这类变量动辄几千字符，整段塞回去会把上下文撑爆；截断并说明总长度
+                if ($val.Length -gt 1200) {
+                    return "$name = " + $val.Substring(0, 1200) + "`n…（太长，共 $($val.Length) 字符，只显示前 1200）"
+                }
                 return "$name = $val"
             }
 
@@ -1929,6 +2056,9 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
 
             'open_app' {
                 # 打开程序或文件。command 填程序名（notepad/calc/explorer）或完整路径
+                if (-not $script:AiAllowGui) {
+                    throw '没有打开程序的权限（config.json 里的 allowGui 现在是关的）。要开程序请先在面板「设置」里打开 allowGui。'
+                }
                 $what = ([string]$Action.command).Trim()
                 if ([string]::IsNullOrWhiteSpace($what)) { $what = ([string]$Action.path).Trim() }
                 if ([string]::IsNullOrWhiteSpace($what)) { throw 'command 里填程序名，比如 notepad、calc、explorer' }
@@ -1966,10 +2096,11 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $what = ([string]$Action.command).Trim()
                 if ([string]::IsNullOrWhiteSpace($what)) { throw 'command 里填进程名（如 notepad）或 PID' }
                 # 保护：这些绝对不能杀
-                $protect = @('system', 'idle', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'smss', 'explorer')
+                $protect = @('system', 'idle', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'smss', 'explorer', 'dwm')
                 $killed = @()
                 $numId = 0
                 if ([int]::TryParse($what, [ref]$numId)) {
+                    if ($numId -eq $PID) { throw "不能杀自己：PID $PID 正是现在正在执行命令的这个进程。" }
                     $p = Get-Process -Id $numId -ErrorAction SilentlyContinue
                     if (-not $p) { throw "没有 PID 为 $numId 的进程" }
                     if ($protect -contains $p.ProcessName.ToLowerInvariant()) { throw "$($p.ProcessName) 是系统进程，不能杀" }
@@ -1981,6 +2112,8 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
                     if ($procs.Count -eq 0) { throw "没有叫 $name 的进程在跑" }
                     foreach ($p in $procs) {
+                        # 自己的宿主进程不能杀，杀了这条命令就再也回不来了
+                        if ($p.Id -eq $PID) { $killed += "$name (PID $($p.Id)，跳过自己)"; continue }
                         try { $pid2 = $p.Id; $p.Kill(); $killed += "$name (PID $pid2)" } catch { }
                     }
                 }
@@ -1990,35 +2123,43 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
 
             'run_python' {
                 # 跑 Python。path 给 .py 文件，或者 content 直接给代码
-                $py = 'C:\Python312\python.exe'
-                if (-not (Test-Path $py)) {
-                    $found = Get-Command python -ErrorAction SilentlyContinue
-                    if ($found) { $py = $found.Source } else { throw '没找到 Python。装一个或者用 run_ps 代替' }
-                }
+                $py = Find-PythonExe
+                if (-not $py) { throw '没找到 Python。装一个或者用 run_ps 代替' }
                 $code = [string]$Action.content
                 $fileRel = [string]$Action.path
                 $tmpMade = $false
                 if (-not [string]::IsNullOrWhiteSpace($fileRel)) {
                     $script = Resolve-AiPath $fileRel
-                    if (-not (Test-Path $script)) { throw "文件不存在：$fileRel" }
+                    if (-not (Test-Path -LiteralPath $script)) { throw "文件不存在：$fileRel" }
                 } else {
                     if ([string]::IsNullOrWhiteSpace($code)) { throw 'path 给 .py 文件，或者 content 直接给代码' }
                     $script = Join-Path $env:TEMP ('nafx_' + [Guid]::NewGuid().ToString('N').Substring(0,8) + '.py')
                     [IO.File]::WriteAllText($script, $code, (New-Object Text.UTF8Encoding($false)))
                     $tmpMade = $true
                 }
+                # 和 write_script / run_ps1 共用安全检查：Python 里的 os.remove / rmtree
+                # 等删除操作必须被拦住，不能从 run_python 绕过去。
+                $pyText = if ($tmpMade) { $code } else { Read-AiFileTextSafe $script }
+                $risk = Test-ScriptSafety -Code $pyText
+                if ($risk) {
+                    if ($tmpMade) { Remove-Item $script -Force -ErrorAction SilentlyContinue }
+                    throw ('这个脚本被安全策略拒绝，没有执行：' + $risk)
+                }
+                $oldEnc = $env:PYTHONIOENCODING
                 try {
                     $env:PYTHONIOENCODING = 'utf-8'
-                    $out = & $py $script 2>&1 | Out-String
-                    if ($tmpMade) { Remove-Item $script -Force -ErrorAction SilentlyContinue }
-                    $out = $out.Trim()
-                    if ([string]::IsNullOrWhiteSpace($out)) { return 'Python 跑完了，没有输出' }
-                    if ($out.Length -gt 3000) { $out = $out.Substring(0,3000) + "`n…（太长，只显示前 3000 字符）" }
-                    return "运行 Python 结束（退出码 $LASTEXITCODE）：`n--- 标准输出 ---`n$out"
+                    # 走统一子进程封装：有超时兜底（原来死循环会一直挂住），输出也统一按 MaxOutput 截断
+                    $r = Invoke-ChildScript -FilePath $py -CommandLine ('"' + $script + '"') -Enc ([Text.Encoding]::UTF8) -Label ('run_python ' + [IO.Path]::GetFileName($script))
                 } catch {
-                    if ($tmpMade) { Remove-Item $script -Force -ErrorAction SilentlyContinue }
                     throw "Python 跑失败了：$($_.Exception.Message)"
+                } finally {
+                    if ($tmpMade) { Remove-Item -LiteralPath $script -Force -ErrorAction SilentlyContinue }
+                    if ($null -eq $oldEnc) { Remove-Item Env:PYTHONIOENCODING -ErrorAction SilentlyContinue } else { $env:PYTHONIOENCODING = $oldEnc }
                 }
+                $r = [string]$r
+                # 退出码非 0 要和普通错误一样带「错误：」前缀，模型才会当失败处理
+                if ($r -match '退出码 (?!0(\D|$))\d+') { return ('错误：' + $r) }
+                return $r
             }
 
 
@@ -2133,7 +2274,8 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 if ($risk) { throw ('脚本被安全策略拒绝：' + $risk) }
 
                 $dir = Split-Path $full -Parent
-                if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                Backup-AiFile $full
                 Write-AiFileText $full $content
                 # 有 param() 的脚本不要用 write_script 空跑：参数全是 null，
                 # 只会得到一条“参数为空”的错误，模型容易反复重写。
@@ -2161,7 +2303,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 }
                 $sw.Stop()
                 $out = $out.Trim()
-                if ($out.Length -gt 2500) { $out = $out.Substring(0,2500) + "`n…（太长，只显示前 2500 字符）" }
+                if ($out.Length -gt $script:MaxOutput) { $out = $out.Substring(0, $script:MaxOutput) + "`n…（太长，只显示前 $($script:MaxOutput) 字符）" }
                 $relDisp = Get-RelDisplay $full
                 if ([string]::IsNullOrWhiteSpace($out)) { return "已写 $relDisp 并运行，没有输出（退出码 $LASTEXITCODE，耗时 $([math]::Round($sw.Elapsed.TotalSeconds,1)) 秒）" }
                 # ---- 输出看着就不对：别让模型自以为成功了 ----
@@ -2191,9 +2333,10 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $body = [string]$Action.content
                 if ([string]::IsNullOrWhiteSpace($body)) { throw 'content 里填技能说明（markdown）' }
                 $skillDir = Join-Path (Split-Path $script:ToolDir -Parent) 'skills'
-                if (-not (Test-Path $skillDir)) { New-Item -ItemType Directory -Force -Path $skillDir | Out-Null }
+                if (-not (Test-Path -LiteralPath $skillDir)) { New-Item -ItemType Directory -Force -Path $skillDir | Out-Null }
                 $mdPath = Join-Path $skillDir ($name + '.md')
                 $doc = "# " + $name + "`n`n" + $body + "`n`n---`n`n（这个技能是 " + (Get-Date -Format 'yyyy-MM-dd HH:mm') + " 自动写的，用法见上面的说明）`n"
+                Backup-AiFile $mdPath
                 Write-AiFileText $mdPath $doc
                 return "已创建技能说明 $(Get-RelDisplay $mdPath)。以后用 skill 工具查 'list' 能看到它。"
             }
@@ -2217,7 +2360,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     return ("能查这些：" + (($docs.Keys | Sort-Object) -join '、') + "`n用法：project_doc(架构)")
                 }
                 $p = Join-Path $root $pick
-                if (-not (Test-Path $p)) { throw "文档不存在：$pick" }
+                if (-not (Test-Path -LiteralPath $p)) { throw "文档不存在：$pick" }
                 $txt = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
                 # 提章节标题当目录。
                 # 先把 ``` 代码块整段去掉——里面用 # 写的注释会被当成标题
@@ -2286,7 +2429,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 # 把同一文件里的 3–5 处改动一次性提交，能直接砍掉 2–4 个回合。
                 $full = Resolve-AiPath $Action.path
                 Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
-                if (-not (Test-Path $full)) { throw "文件不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$($Action.path)" }
                 $edits = @($Action.edits)
                 if ($edits.Count -eq 0) { throw 'edits 不能为空，至少给一组 find/replace' }
                 $text = Read-AiFileTextSafe $full
@@ -2308,6 +2451,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                            "要替换的原文必须和文件里完全一致（含缩进和空格）。`n" +
                            "文件前 40 行如下，照抄其中一段：`n" + $head)
                 }
+                Backup-AiFile $full
                 Write-AiFileText $full $text
                 $msg = "已改 $(Get-RelDisplay $full)：$done 处替换成功"
                 if ($miss.Count -gt 0) {
@@ -2320,7 +2464,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             'replace_in_file' {
                 $full = Resolve-AiPath $Action.path
                 Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
-                if (-not (Test-Path $full)) { throw "文件不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$($Action.path)" }
                 $find = [string]$Action.find
                 if ([string]::IsNullOrEmpty($find)) { throw 'find 不能为空' }
                 $text = Read-AiFileTextSafe $full
@@ -2329,13 +2473,14 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $newText = $text.Substring(0, $idx) + [string]$Action.replace + $text.Substring($idx + $find.Length)
                 # 必须按文件类型选编码：对 .ps1 要保住 BOM，
                 # 否则改一次脚本，脚本里的中文就变成 "鎬婚噾棰?" 这种乱码
+                Backup-AiFile $full
                 Write-AiFileText $full $newText
                 return "已替换 $(Get-RelDisplay $full) 中的 1 处内容。替换成功，不用再读一遍验证，直接 finish。"
             }
 
             'read_file' {
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "文件不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$($Action.path)" }
                 # 目录当文件读：底层会抛 Access denied，模型看不出原因，
                 # 直接说清该用哪个工具。
                 if (Test-Path -LiteralPath $full -PathType Container) {
@@ -2356,6 +2501,24 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                                              '.py','.cs','.java','.go','.rs','.c','.cpp','.h','.hpp',
                                              '.json','.xml','.yml','.yaml','.toml','.ini','.md','.txt',
                                              '.html','.htm','.css','.scss','.vue','.sql','.sh')) { 262144 } else { 65536 }
+                # 二进制检查必须排在大小分支前面：否则 64KB 以上的 zip/png/exe
+                # 会跳过识别，被 Read-AiFilePreview 当文本解出一屏乱码。
+                if (Test-AiFileBinary $full) {
+                    $fi = $null
+                    try { $fi = Get-Item -LiteralPath $full } catch { }
+                    $bt = $(if ($fi) { Get-SizeText $fi.Length } else { '未知大小' })
+                    $ext2 = [IO.Path]::GetExtension($full).ToLower()
+                    $kind = switch -Wildcard ($ext2) {
+                        '.png' { 'PNG 图片' } '.jpg' { 'JPEG 图片' } '.jpeg' { 'JPEG 图片' }
+                        '.gif' { 'GIF 图片' } '.webp' { 'WebP 图片' } '.ico' { '图标' }
+                        '.exe' { '可执行文件' } '.dll' { '动态库' } '.zip' { 'ZIP 压缩包' }
+                        '.7z' { '7z 压缩包' } '.rar' { 'RAR 压缩包' } '.pdf' { 'PDF 文档' }
+                        '.xlsx' { 'Excel 工作簿' } '.docx' { 'Word 文档' }
+                        default { '二进制文件' }
+                    }
+                    return ("$($Action.path) 是$kind（$bt），不是文本，read_file 读不出内容。" +
+                            "要看文件信息用 file_info；要看图片/视频本身，直接把路径给用户看，别当文本读。")
+                }
                 if ($fsz -gt $previewAt) {
                     # 大文件就不再整文件解码了。
                     # 原来只给模型看 550 字符，却先把全文读进来：
@@ -2373,24 +2536,6 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     return ("（这是个 $linesNote 的大文件，共 $total 行，只给你看开头 8 行）`n--- 开头 ---`n" + $headStr +
                             "`n`n大文件别硬读：找关键词用 grep_file，分段看用 read_lines（command=起始行, content=行数），" +
                             "要处理就用 write_script 写脚本，别整个读进来。")
-                }
-                # 二进制文件（图片/exe/压缩包）硬读只会得到一屏乱码，
-                # 模型还会把这堆乱码当内容去分析。这里先探一下前 4KB，直接说清楚是什么。
-                if (Test-AiFileBinary $full) {
-                    $fi = $null
-                    try { $fi = Get-Item -LiteralPath $full } catch { }
-                    $bt = $(if ($fi) { Get-SizeText $fi.Length } else { '未知大小' })
-                    $ext2 = [IO.Path]::GetExtension($full).ToLower()
-                    $kind = switch -Wildcard ($ext2) {
-                        '.png' { 'PNG 图片' } '.jpg' { 'JPEG 图片' } '.jpeg' { 'JPEG 图片' }
-                        '.gif' { 'GIF 图片' } '.webp' { 'WebP 图片' } '.ico' { '图标' }
-                        '.exe' { '可执行文件' } '.dll' { '动态库' } '.zip' { 'ZIP 压缩包' }
-                        '.7z' { '7z 压缩包' } '.rar' { 'RAR 压缩包' } '.pdf' { 'PDF 文档' }
-                        '.xlsx' { 'Excel 工作簿' } '.docx' { 'Word 文档' }
-                        default { '二进制文件' }
-                    }
-                    return ("$($Action.path) 是$kind（$bt），不是文本，read_file 读不出内容。" +
-                            "要看文件信息用 file_info；要看图片/视频本身，直接把路径给用户看，别当文本读。")
                 }
                 $text = Read-AiFileTextSafe $full
                 # 顺带给出统计，模型不用自己数。
@@ -2410,10 +2555,10 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     $howto = @"
 
 --- 只显示了前 $limit 字符，后面还有 $rest 字符 ---
-要看后面的内容，别整个重读，用这些：
-  run_cmd(command="findstr /n ""关键词"" $($Action.path)")     直接找你要的那段
-  run_cmd(command="type $($Action.path) | more +100")           从第 100 行往后看
-  run_cmd(command="powershell -NoProfile -c ""(Get-Content '$($Action.path)')[-80..-1]""")   看最后 80 行
+要看后面的内容，别整个重读，用这些（不用开 cmd，也不怕路径里有空格/引号）：
+  grep_file(path="$($Action.path)", command="关键词")        直接定位关键词所在行
+  read_lines(path="$($Action.path)", command="100", content="60")   从第 100 行起看 60 行
+  write_script / run_python                                  要批量处理就写脚本，别把整份文件塞进上下文
 "@
                     return Trim-AiText ("文件 $($Action.path) 的内容：`n$head" + $howto + "`n`n" + $stat)
                 }
@@ -2424,7 +2569,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $target = $Action.path
                 if ([string]::IsNullOrWhiteSpace($target)) { $target = '.' }
                 $full = Resolve-AiPath $target
-                if (-not (Test-Path $full)) { throw "目录不存在：$target" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "目录不存在：$target" }
                 # 用 .NET 直接枚举，不再 Get-ChildItem 造对象再 Sort-Object。
                 # DirectoryInfo 枚举出来的 FileInfo 自带长度（Windows 上是 find data），
                 # 不用再对每个文件单独 stat —— logs 目录 210 个文件，73ms → 十几毫秒。
@@ -2483,7 +2628,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             'delete_path' {
                 $full = Resolve-AiPath $Action.path
                 Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
-                if (-not (Test-Path $full)) { throw "路径不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "路径不存在：$($Action.path)" }
                 $rootFull = [IO.Path]::GetFullPath($script:AiRoot).TrimEnd('\')
                 if ($full -eq $rootFull) { throw '不允许删除 workspace 根目录' }
                 # 删除前先在 .backup 里留一份，删错了还能捞回来。
@@ -2532,7 +2677,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                            "要写文件用 write_file；要列目录用 list_dir。" +
                            "只有真的是自己写的 .ps1 才用 run_ps1 跑。")
                 }
-                if (-not (Test-Path $full)) { throw "脚本不存在：$pArg。要跑脚本得先用 write_script 或 write_file 创建它。" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "脚本不存在：$pArg。要跑脚本得先用 write_script 或 write_file 创建它。" }
                 # 只能跑 .ps1。模型有时会把数据文件当脚本传进来，把话说清楚它就懂了。
                 if ($full -notmatch '\.ps1$') {
                     throw ("run_ps1 只能运行 .ps1 脚本，$pArg 不是脚本。" +
@@ -2613,7 +2758,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
 
             'run_js' {
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "脚本不存在：$($Action.path)。要写 JS 脚本请先用 write_file 创建（扩展名 .js 或 .jse）。" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "脚本不存在：$($Action.path)。要写 JS 脚本请先用 write_file 创建（扩展名 .js 或 .jse）。" }
                 if ($full -notmatch '\.(js|jse)$') { throw "run_js 只跑 .js 或 .jse 文件，$($Action.path) 不是。" }
 
                 $extra = [string]$Action.command
@@ -2626,6 +2771,8 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $tmpFile = $null
                 try {
                     $raw = [IO.File]::ReadAllText($full)
+                    $risk = Test-ScriptSafety -Code $raw
+                    if ($risk) { throw ('这个脚本被安全策略拒绝，没有执行：' + $risk) }
                     $hasNonAscii = $false
                     foreach ($ch in $raw.ToCharArray()) {
                         if ([int][char]$ch -gt 127) { $hasNonAscii = $true; break }
@@ -2635,7 +2782,8 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                         [IO.File]::WriteAllText($tmpFile, $raw, [Text.Encoding]::GetEncoding(936))
                         $runFile = $tmpFile
                     }
-                } catch { $runFile = $full }
+                } catch [System.Management.Automation.RuntimeException] { throw }
+                catch { $runFile = $full }
 
                 try {
                     $cmdLine = '/c chcp 936>nul & cscript //nologo //E:JScript "' + $runFile + '"'
@@ -2644,7 +2792,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                         -Enc ([Text.Encoding]::GetEncoding(936)) -Label "run_js $($Action.path)"
                     return $out
                 } finally {
-                    if ($tmpFile -and (Test-Path $tmpFile)) {
+                    if ($tmpFile -and (Test-Path -LiteralPath $tmpFile)) {
                         Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
                     }
                 }
@@ -2652,8 +2800,14 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
 
             'run_bat' {
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "脚本不存在：$($Action.path)" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "脚本不存在：$($Action.path)" }
                 $extra = [string]$Action.command
+                try {
+                    $batText = Read-AiFileTextSafe $full
+                    $risk = Test-ScriptSafety -Code $batText
+                    if ($risk) { throw ('这个脚本被安全策略拒绝，没有执行：' + $risk) }
+                } catch [System.Management.Automation.RuntimeException] { throw }
+                catch { }
                 # 先判断这个 bat 本身是 UTF-8 还是 GBK，再决定用哪个代码页跑，否则中文会乱码
                 $isUtf8 = $true
                 try {
@@ -2676,7 +2830,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $skillDir = Join-Path (Split-Path $script:ToolDir -Parent) 'skills'
                 $indexPath = Join-Path $skillDir 'skill.json'
 
-                if (-not (Test-Path $indexPath)) {
+                if (-not (Test-Path -LiteralPath $indexPath)) {
                     throw '技能库还没建（找不到 skills\skill.json）'
                 }
 
@@ -2774,7 +2928,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     Write-Host ("  [skill] '$name' 没精确匹配，改用 '$($hit.name)'（$($hit.title)）") -ForegroundColor DarkGray
                 }
                 $scriptPath = Join-Path $skillDir ($hit.name + '.ps1')
-                if (-not (Test-Path $scriptPath)) {
+                if (-not (Test-Path -LiteralPath $scriptPath)) {
                     throw "技能 $($hit.name) 的脚本文件不见了：$($hit.name).ps1"
                 }
 
@@ -2790,6 +2944,11 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             'run_cmd' {
                 $cmd = [string]$Action.command
                 if ([string]::IsNullOrWhiteSpace($cmd)) { throw 'command 不能为空' }
+
+                # 统一执行守卫：命令入口和 write_script / run_ps1 共用同一张规则表，
+                # 避免「换个入口就能绕过删除/系统目录拦截」。
+                $risk = Test-ScriptSafety -Code $cmd
+                if ($risk) { throw ('这条命令被安全策略拒绝：' + $risk) }
 
                 # 几条绝对不允许执行的命令
                 $deny = '(?i)\b(format\s+[a-z]:|diskpart|shutdown|restart-computer|stop-computer|' +
@@ -2852,6 +3011,11 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $cmd = [string]$Action.command
                 if ([string]::IsNullOrWhiteSpace($cmd)) { throw 'command 不能为空，把 PowerShell 命令填进去' }
 
+                # 和 write_script / run_ps1 走同一张安全规则表：删除、改注册表、
+                # 下载执行、.NET 直接删文件这些，单行命令也一样不让过。
+                $risk = Test-ScriptSafety -Code $cmd
+                if ($risk) { throw ('这条命令被安全策略拒绝：' + $risk) }
+
                 # 危险命令一律拒绝
                 $deny = '(?i)\b(Format-Volume|Clear-Disk|Remove-Partition|Initialize-Disk|' +
                         'Stop-Computer|Restart-Computer|Set-ExecutionPolicy\s+Unrestricted|' +
@@ -2878,8 +3042,8 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
 
             'unzip' {
                 $full = Resolve-AiPath $Action.path
-                if (-not (Test-Path $full)) { throw "压缩包不存在：$($Action.path)" }
-                if (Test-Path $full -PathType Container) { throw "$($Action.path) 是个目录，不是压缩包" }
+                if (-not (Test-Path -LiteralPath $full)) { throw "压缩包不存在：$($Action.path)" }
+                if (Test-Path -LiteralPath $full -PathType Container) { throw "$($Action.path) 是个目录，不是压缩包" }
 
                 # 解压目标：command 传目录，没传就用压缩包同名的目录
                 $destRel = [string]$Action.command
@@ -2888,11 +3052,28 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 }
                 $destFull = Resolve-AiPath $destRel
                 Assert-CanWrite -Full $destFull -RelPath $destRel
-                if (-not (Test-Path $destFull)) { New-Item -ItemType Directory -Force -Path $destFull | Out-Null }
+                if (-not (Test-Path -LiteralPath $destFull)) { New-Item -ItemType Directory -Force -Path $destFull | Out-Null }
 
                 $ext = [IO.Path]::GetExtension($full).ToLower()
                 try {
                     if ($ext -eq '.zip') {
+                        # 防路径穿越（zip slip）：条目里带 .. 或绝对路径时，解压会写到目标目录外面。
+                        # 先把每个条目的落点算出来，不在 destFull 下面就直接拒绝。
+                        Add-Type -AssemblyName System.IO.Compression.FileSystem
+                        $za = $null
+                        try { $za = [IO.Compression.ZipFile]::OpenRead($full) }
+                        catch { throw "解压失败：打不开这个压缩包（$($_.Exception.Message)）" }
+                        try {
+                            $destRoot = [IO.Path]::GetFullPath($destFull).TrimEnd('\') + '\'
+                            foreach ($ze in $za.Entries) {
+                                if ([string]::IsNullOrWhiteSpace($ze.FullName)) { continue }
+                                $target = [IO.Path]::GetFullPath([IO.Path]::Combine($destFull, $ze.FullName))
+                                if (-not $target.StartsWith($destRoot, [StringComparison]::OrdinalIgnoreCase) -and
+                                    $target -ne $destRoot.TrimEnd('\')) {
+                                    throw "解压失败：压缩包里有越界路径（$($ze.FullName)），会写到目标目录外面，已拒绝。"
+                                }
+                            }
+                        } finally { $za.Dispose() }
                         Expand-Archive -LiteralPath $full -DestinationPath $destFull -Force -ErrorAction Stop
                     }
                     elseif ($ext -in @('.tar', '.gz', '.tgz', '.bz2', '.xz', '.zst', '.tbz2')) {
@@ -2904,7 +3085,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                         $sz = @(
                             'C:\Program Files\7-Zip\7z.exe',
                             'C:\Program Files (x86)\7-Zip\7z.exe'
-                        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+                        ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
                         if (-not $sz) {
                             $szCmd = Get-Command '7z.exe' -ErrorAction SilentlyContinue
                             if ($szCmd) { $sz = $szCmd.Source }
@@ -2919,7 +3100,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                         throw "不认识的压缩格式：$ext。支持 zip / tar / gz / tgz / 7z / rar"
                     }
                 } catch {
-                    if ($_.Exception.Message -match '不认识的压缩格式|需要 7-Zip|解压失败') { throw }
+                    if ($_.Exception.Message -match '不认识的压缩格式|需要 7-Zip|解压失败|越界路径') { throw }
                     throw ("解压失败：" + $_.Exception.Message)
                 }
 
@@ -2958,7 +3139,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     $rows += ("{0,-22} {1,7:N0} MB  PID {2}" -f $p.ProcessName, ($p.WorkingSet64/1MB), $p.Id)
                 }
                 $tail = ''
-                if ($list.Count -gt 25) { $tail = "`n…（还有 $($list.Count - 25) 个没列出）" }
+                if ($list.Count -gt 15) { $tail = "`n…（还有 $($list.Count - 15) 个没列出）" }
                 return ($head + "`n" + ($rows -join "`n") + $tail)
             }
             'install' {
@@ -3049,7 +3230,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 #    比翻手册精确，而且只返回这一个工具，省 token
                 if ($topic) {
                     $schemaPath = Join-Path $script:ToolDir 'tools-schema.json'
-                    if (Test-Path $schemaPath) {
+                    if (Test-Path -LiteralPath $schemaPath) {
                         try {
                             # schema 51KB，ConvertFrom-Json 每次 180ms 左右 —— 模型查手册
                             # 往往连着查好几个工具，第一次付钱、后面直接读缓存。
@@ -3095,7 +3276,7 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 )
                 $all = @()
                 foreach ($m in $manuals) {
-                    if (Test-Path $m.Path) { $all += [pscustomobject]@{ Name = $m.Name; Path = $m.Path } }
+                    if (Test-Path -LiteralPath $m.Path) { $all += [pscustomobject]@{ Name = $m.Name; Path = $m.Path } }
                 }
                 if ($all.Count -eq 0) { return '手册不存在' }
 
@@ -3459,22 +3640,32 @@ function Invoke-ChildScript {
 
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
-    [void]$p.Start()
+    try {
+        [void]$p.Start()
 
-    $outTask = $p.StandardOutput.ReadToEndAsync()
-    $errTask = $p.StandardError.ReadToEndAsync()
-    $finished = $p.WaitForExit($script:RunTimeout * 1000)
-    if (-not $finished) {
-        try { $p.Kill() } catch { }
-        return "运行 $Label 超时（$($script:RunTimeout)s），进程已终止"
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        $errTask = $p.StandardError.ReadToEndAsync()
+        $finished = $p.WaitForExit($script:RunTimeout * 1000)
+        if (-not $finished) {
+            # 只 Kill 外壳不够：它起的 python/node 孙进程还占着输出管道，
+            # 后面读结果会卡死。用 taskkill /T 连子孙一起清掉。
+            try { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null } catch { }
+            try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+            # 等异步读取收尾（最多 2 秒），别让 .Result 无限等下去
+            [void]$outTask.Wait(2000); [void]$errTask.Wait(2000)
+            return "运行 $Label 超时（$($script:RunTimeout)s），进程已终止"
+        }
+
+        $out = ''
+        $err = ''
+        # 子进程结束后管道偶尔还被孙进程占着，给 2 秒拿结果，拿不到就当空
+        if ($outTask.Wait(2000)) { try { $out = $outTask.Result } catch { } }
+        if ($errTask.Wait(2000)) { try { $err = $errTask.Result } catch { } }
+        $err = Clear-ChildNoise $err
+        $exitCode = $p.ExitCode
+    } finally {
+        try { $p.Dispose() } catch { }
     }
-
-    $out = ''
-    $err = ''
-    try { $out = $outTask.Result } catch { }
-    try { $err = $errTask.Result } catch { }
-    $err = Clear-ChildNoise $err
-    $exitCode = $p.ExitCode
 
     # PowerShell 的非终止错误不会改退出码，这里靠特征识别，避免“出错还当成功”
     # PowerShell 的非终止错误不会改退出码，这里靠特征识别，避免"出错还当成功"。

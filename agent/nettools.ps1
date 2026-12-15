@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  网络工具：抓包 / 代理拦截改写 / 发包 / 本地 HTTP 调试 / 端口
 #
 #  设计原则：
@@ -27,9 +27,11 @@ function Resolve-NetOutPath($rel, $defaultName) {
     if ([string]::IsNullOrWhiteSpace($rel)) { return (Join-Path $dir $defaultName) }
     $rel = ([string]$rel).Trim()
     if ([IO.Path]::IsPathRooted($rel)) {
-        # 只允许落在 workspace\net 里，别把抓包文件写到系统目录
+        # 只允许落在 workspace\net 里，别把抓包文件写到系统目录。
+        # 比较时必须带上尾部反斜杠：不然 workspace\net2\xx 也会以 workspace\net 开头而混过关。
         $full = [IO.Path]::GetFullPath($rel)
-        if (-not $full.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)) {
+        $dirPrefix = $dir.TrimEnd('\') + '\'
+        if (-not $full.StartsWith($dirPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw "抓包文件只能放在 $dir 里。给相对路径就行，比如 capture.pcapng"
         }
         return $full
@@ -87,7 +89,10 @@ function Invoke-NetHttp($Action) {
     if ($Action.headers) {
         $hh = $Action.headers
         if ($hh -is [string]) {
-            if (-not [string]::IsNullOrWhiteSpace($hh)) { $hh = $hh | ConvertFrom-Json } else { $hh = $null }
+            if (-not [string]::IsNullOrWhiteSpace($hh)) {
+                try { $hh = $hh | ConvertFrom-Json }
+                catch { throw 'headers 不是合法 JSON。写成对象字符串，例如 {"Authorization":"Bearer xx"}；也可以直接传对象' }
+            } else { $hh = $null }
         }
         if ($hh) { foreach ($p in $hh.PSObject.Properties) { $headers[[string]$p.Name] = [string]$p.Value } }
     }
@@ -165,7 +170,13 @@ function Invoke-NetHttp($Action) {
         [void]$sb.AppendLine((Get-NetPreview $text $maxBody))
     }
     if ($savedPath) { [void]$sb.AppendLine("已保存响应体：$savedPath") }
-    return $sb.ToString().Trim()
+    $netOut = $sb.ToString().Trim()
+    # 每次调用都新建了 HttpClient/Handler，不释放会攒下成堆的 socket 句柄
+    try { $resp.Dispose() } catch { }
+    try { $req.Dispose() } catch { }
+    try { $client.Dispose() } catch { }
+    try { $handler.Dispose() } catch { }
+    return $netOut
 }
 
 # ------------------------------------------------------------
@@ -509,6 +520,14 @@ function Test-NetProxyRunning($pidFile) {
     return $null
 }
 
+function Save-NetRulesFile([string]$RulesFile, [string]$Text) {
+    # 先写临时文件再改名：代理每个请求都重读 rules.json，绝不能让它读到写了一半的文件。
+    # 用无 BOM 的 UTF-8（[Text.Encoding]::UTF8 会带 BOM，别的工具解析 JSON 容易踩坑）。
+    $tmpR = $RulesFile + '.tmp'
+    [IO.File]::WriteAllText($tmpR, $Text, (New-Object Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmpR -Destination $RulesFile -Force
+}
+
 function Invoke-NetProxy($Action) {
     $p = Get-NetProxyPaths
     $act = ([string]$Action.action).Trim().ToLowerInvariant()
@@ -526,9 +545,9 @@ function Invoke-NetProxy($Action) {
             if ($rulesIn -is [string] -and (Test-Path -LiteralPath $rulesIn)) {
                 Copy-Item -LiteralPath $rulesIn -Destination $p.rules -Force
             } elseif ($rulesIn -is [string]) {
-                [IO.File]::WriteAllText($p.rules, $rulesIn, [Text.Encoding]::UTF8)
+                Save-NetRulesFile $p.rules $rulesIn
             } else {
-                [IO.File]::WriteAllText($p.rules, ($rulesIn | ConvertTo-Json -Depth 12), [Text.Encoding]::UTF8)
+                Save-NetRulesFile $p.rules ($rulesIn | ConvertTo-Json -Depth 12)
             }
             # 校验一下是合法 JSON
             try { $null = Get-Content -LiteralPath $p.rules -Raw | ConvertFrom-Json } catch { throw "rules 不是合法 JSON：$($_.Exception.Message)" }
@@ -540,20 +559,25 @@ function Invoke-NetProxy($Action) {
             '-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $p.script + '"'),
             '-Port', $port, '-RulesFile', ('"' + $p.rules + '"'), '-LogFile', ('"' + $p.log + '"')
         )
-        $proc.Id | Set-Content -LiteralPath $p.pid -Encoding ASCII
+        $pidTmp = $p.pid + '.tmp'
+        [IO.File]::WriteAllText($pidTmp, [string]$proc.Id, (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $pidTmp -Destination $p.pid -Force
 
         # 等端口起来
         $ok = $false
         for ($i = 0; $i -lt 20; $i++) {
             Start-Sleep -Milliseconds 250
+            $c = $null
             try {
                 $c = New-Object System.Net.Sockets.TcpClient
                 $c.Connect('127.0.0.1', $port)
-                $c.Close(); $ok = $true; break
-            } catch { }
+                $c.Close(); $c = $null; $ok = $true; break
+            } catch { } finally { if ($c) { try { $c.Close() } catch { } } }
         }
         if (-not $ok) {
             try { Stop-Process -Id $proc.Id -Force } catch { }
+            # 起不来就把残留的 pid 文件一起清掉，别让状态里留一个死 PID
+            Remove-Item -LiteralPath $p.pid -Force -ErrorAction SilentlyContinue
             throw '代理进程起来了但端口没监听成功，可能端口被占用。换个 port 试试。'
         }
         $ruleCount = 0
@@ -599,10 +623,10 @@ function Invoke-NetProxy($Action) {
             if (Test-Path -LiteralPath $rulesIn) {
                 Copy-Item -LiteralPath $rulesIn -Destination $p.rules -Force
             } else {
-                [IO.File]::WriteAllText($p.rules, $rulesIn, [Text.Encoding]::UTF8)
+                Save-NetRulesFile $p.rules $rulesIn
             }
         } else {
-            [IO.File]::WriteAllText($p.rules, ($rulesIn | ConvertTo-Json -Depth 12), [Text.Encoding]::UTF8)
+            Save-NetRulesFile $p.rules ($rulesIn | ConvertTo-Json -Depth 12)
         }
         try { $n = @((Get-Content -LiteralPath $p.rules -Raw | ConvertFrom-Json).rules).Count } catch { throw "规则不是合法 JSON：$($_.Exception.Message)" }
         return "规则已更新：$n 条（代理每次请求都会重新读这个文件，不用重启）。"
@@ -614,13 +638,13 @@ function Invoke-NetProxy($Action) {
         if ($limit -gt 50) { $limit = 50 }
         $tail = Get-Content -LiteralPath $p.log -Tail $limit -Encoding UTF8
         if ($Action.clear) {
-            [IO.File]::WriteAllText($p.log, '', [Text.Encoding]::UTF8)
+            [IO.File]::WriteAllText($p.log, '', (New-Object Text.UTF8Encoding($false)))
         }
         return ("最近 $($tail.Count) 条请求：`n" + ($tail -join "`n"))
     }
 
     if ($act -eq 'clear') { 
-        if (Test-Path -LiteralPath $p.log) { [IO.File]::WriteAllText($p.log, '', [Text.Encoding]::UTF8) }
+        if (Test-Path -LiteralPath $p.log) { [IO.File]::WriteAllText($p.log, '', (New-Object Text.UTF8Encoding($false))) }
         return '日志已清空。'
     }
 

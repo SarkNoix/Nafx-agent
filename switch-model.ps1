@@ -1,4 +1,4 @@
-﻿# 换模型：列出可用模型，选一个写进配置并重启服务
+# 换模型：列出可用模型，选一个写进配置并重启服务
 # 支持 models 目录里的，也支持手动输入任意路径的 .gguf
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -98,7 +98,11 @@ if ($freeGB -gt 0) {
 $Cfg.model = $chosenRel
 $Cfg.modelLabel = $chosen.BaseName
 if ($newCtx -ne [int]$Cfg.context) { $Cfg.context = $newCtx }
-[IO.File]::WriteAllText($cfgPath, ($Cfg | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+# 改前备份一份 .bak + 写 tmp 再覆盖：模型选错/写一半断电还能从 config.json.bak 捞回来
+try { if (Test-Path -LiteralPath $cfgPath) { Copy-Item -LiteralPath $cfgPath -Destination ($cfgPath + '.bak') -Force -ErrorAction SilentlyContinue } } catch { }
+$cfgTmp = $cfgPath + '.tmp'
+[IO.File]::WriteAllText($cfgTmp, ($Cfg | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+Move-Item -LiteralPath $cfgTmp -Destination $cfgPath -Force
 
 Write-Host ''
 Write-Host ('  已选择：' + $chosen.Name + '  (' + $sizeGB + ' GB)') -ForegroundColor Green

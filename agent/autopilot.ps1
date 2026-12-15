@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx 自主模式（autopilot）
 #
 #  用户点「让它自己干一会」时启动。做的事：
@@ -28,7 +28,7 @@ $AgentDir = $PSScriptRoot
 $Root = Split-Path $AgentDir -Parent
 $LogDir = Join-Path $AgentDir 'logs'
 $AutoLog = Join-Path $LogDir 'autopilot.log'
-if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
+if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
 
 function AutoLog {
     param([string]$Text)
@@ -60,7 +60,7 @@ function Save-AutoState {
 #  准备：读配置、确认模型活着
 # ------------------------------------------------------------
 $cfgPath = if ($env:NAFX_CONFIG) { $env:NAFX_CONFIG } else { Join-Path $Root 'config.json' }
-if (-not (Test-Path $cfgPath)) { AutoLog "找不到配置：$cfgPath"; exit 1 }
+if (-not (Test-Path -LiteralPath $cfgPath)) { AutoLog "找不到配置：$cfgPath"; exit 1 }
 $Cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $port = if ($Cfg.port) { [int]$Cfg.port } else { 8080 }
 
@@ -85,8 +85,8 @@ if ($Focus) { AutoLog ('方向：' + $Focus) }
 function Get-Scene {
     $parts = @()
 
-    if (Test-Path $ws) {
-        $files = @(Get-ChildItem $ws -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 15)
+    if (Test-Path -LiteralPath $ws) {
+        $files = @(Get-ChildItem -LiteralPath $ws -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 15)
         if ($files.Count -gt 0) {
             $parts += "工作区（$ws）最近的文件："
             foreach ($f in $files) {
@@ -100,9 +100,9 @@ function Get-Scene {
     $desk = $null
     $c1 = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE 'Desktop' } else { $null }
     $c2 = if ($env:OneDrive) { Join-Path $env:OneDrive 'Desktop' } else { $null }
-    foreach ($c in @($c1, $c2)) { if ($c -and (Test-Path $c)) { $desk = $c; break } }
+    foreach ($c in @($c1, $c2)) { if ($c -and (Test-Path -LiteralPath $c)) { $desk = $c; break } }
     if ($desk) {
-        $dfiles = @(Get-ChildItem $desk -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)
+        $dfiles = @(Get-ChildItem -LiteralPath $desk -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)
         if ($dfiles.Count -gt 0) {
             $parts += ""
             $parts += "桌面（$desk）最近的 $($dfiles.Count) 个文件："
@@ -233,7 +233,7 @@ function Invoke-Task {
     $status = '?'
     $answerText = ''
     $stepTools = @()
-    if (Test-Path $stateFile) {
+    if (Test-Path -LiteralPath $stateFile) {
         try {
             $st = Get-Content $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
             $status = [string]$st.status
@@ -290,7 +290,7 @@ $HistoryFile = Join-Path $AgentDir 'autopilot-history.jsonl'
 $script:History = @()
 $script:HistWrites = 0
 try {
-    if (Test-Path $HistoryFile) {
+    if (Test-Path -LiteralPath $HistoryFile) {
         $hl = @(Get-Content $HistoryFile -Encoding UTF8 | Where-Object { $_.Trim() })
         $script:History = @($hl | Select-Object -Last 20)
     }

@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  面板看门狗
 #
 #  问题：面板（monitor.ps1）偶尔会退出，用户看到的就是"面板突然没了"。
@@ -40,23 +40,30 @@ $ErrorActionPreference = 'SilentlyContinue'
 $Root = Split-Path $PSScriptRoot -Parent
 $Mon  = Join-Path $Root 'monitor.ps1'
 $LogDir = Join-Path $Root 'logs'
-if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
+if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
 $LogFile = Join-Path $LogDir 'watchdog.log'
 
 function WLog {
     param([string]$Text)
     $line = ('[{0}] {1}' -f (Get-Date -Format 'MM-dd HH:mm:ss'), $Text)
-    try { Add-Content -Path $LogFile -Value $line -Encoding UTF8 } catch { }
+    try {
+        # 看门狗 24 小时常驻，日志到 1MB 就轮转一份旧的，别让它无限长
+        if ((Test-Path -LiteralPath $LogFile) -and ((Get-Item -LiteralPath $LogFile).Length -gt 1MB)) {
+            Move-Item -LiteralPath $LogFile -Destination ($LogFile + '.1') -Force -ErrorAction SilentlyContinue
+        }
+        Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
+    } catch { }
 }
 
 function Test-Panel {
+    $c = $null
     try {
         $c = New-Object System.Net.Sockets.TcpClient
         $t = $c.BeginConnect('127.0.0.1', $Port, $null, $null)
         $ok = $t.AsyncWaitHandle.WaitOne(1500)
-        if ($ok -and $c.Connected) { $c.Close(); return $true }
-        $c.Close()
+        if ($ok -and $c.Connected) { return $true }
     } catch { }
+    finally { if ($c) { try { $c.Close() } catch { } } }
     return $false
 }
 
@@ -118,7 +125,7 @@ function Get-MemState {
 # 有任务在跑就别重启模型，不然任务会半路死
 function Test-Busy {
     $sf = Join-Path $Root 'agent\state.json'
-    if (-not (Test-Path $sf)) { return $false }
+    if (-not (Test-Path -LiteralPath $sf)) { return $false }
     try {
         $s = Get-Content $sf -Raw -Encoding UTF8 | ConvertFrom-Json
         $ph = [string]$s.phase
@@ -138,7 +145,7 @@ function Restart-Llama {
     }
     Start-Sleep -Seconds 3
     $launcher = Join-Path $Root 'launcher.ps1'
-    if (-not (Test-Path $launcher)) {
+    if (-not (Test-Path -LiteralPath $launcher)) {
         WLog '找不到 launcher.ps1，放弃重启'
         return $false
     }
@@ -171,7 +178,7 @@ WLog ("看门狗启动，守护端口 $Port，每 $IntervalSec 秒检查一次")
 $SchedOn = $false
 if (-not $NoSchedule) {
     $schedPath = Join-Path $Root 'scripts\scheduler.ps1'
-    if (Test-Path $schedPath) {
+    if (Test-Path -LiteralPath $schedPath) {
         try {
             . $schedPath
             $SchedOn = $true

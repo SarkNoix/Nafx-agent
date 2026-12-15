@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx · Git 工具
 #
 #  只暴露常用的、可解释的 Git 动作，不让模型自己拼
@@ -41,21 +41,31 @@ function Invoke-GitProcess {
     $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
     $psi.StandardErrorEncoding  = [Text.Encoding]::UTF8
+    # 不许 git 弹账号密码输入框：本机的 git 子进程没人能回答，只会卡满 45 秒再超时
+    try { $psi.EnvironmentVariables['GIT_TERMINAL_PROMPT'] = '0' } catch { }
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
-    [void]$p.Start()
-    $outTask = $p.StandardOutput.ReadToEndAsync()
-    $errTask = $p.StandardError.ReadToEndAsync()
-    $finished = $p.WaitForExit($TimeoutSeconds * 1000)
-    if (-not $finished) {
-        try { $p.Kill() } catch { }
-        return [pscustomobject]@{ Ok=$false; Code=-1; Out=''; Err="Git 超时（${TimeoutSeconds}s），进程已终止"; Args=$argLine }
+    try {
+        [void]$p.Start()
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        $errTask = $p.StandardError.ReadToEndAsync()
+        $finished = $p.WaitForExit($TimeoutSeconds * 1000)
+        if (-not $finished) {
+            # 超时连它可能拉起的子进程一起清掉
+            try { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null } catch { }
+            try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+            [void]$outTask.Wait(1500); [void]$errTask.Wait(1500)
+            return [pscustomobject]@{ Ok=$false; Code=-1; Out=''; Err="Git 超时（${TimeoutSeconds}s），进程已终止"; Args=$argLine }
+        }
+        $out = ''
+        $err = ''
+        # 给异步读取 2 秒收尾，避免管道被孙进程占住时无限等
+        if ($outTask.Wait(2000)) { try { $out = $outTask.Result } catch { } }
+        if ($errTask.Wait(2000)) { try { $err = $errTask.Result } catch { } }
+        return [pscustomobject]@{ Ok=($p.ExitCode -eq 0); Code=$p.ExitCode; Out=$out.Trim(); Err=$err.Trim(); Args=$argLine }
+    } finally {
+        try { $p.Dispose() } catch { }
     }
-    $out = ''
-    $err = ''
-    try { $out = $outTask.Result } catch { }
-    try { $err = $errTask.Result } catch { }
-    return [pscustomobject]@{ Ok=($p.ExitCode -eq 0); Code=$p.ExitCode; Out=$out.Trim(); Err=$err.Trim(); Args=$argLine }
 }
 
 function Get-GitRepoRoot {

@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  定时 / 健康触发的自动化调度器
 #
 #  设计取舍（2026-11-25）：
@@ -29,6 +29,11 @@ $script:NafxJobsStateFile = Join-Path $script:NafxSchedRoot 'logs\jobs-state.jso
 $script:NafxJobsLog    = Join-Path $script:NafxSchedRoot 'logs\jobs.log'
 $script:NafxLogDir    = Join-Path $script:NafxSchedRoot 'logs'
 $script:NafxPanelUrl  = 'http://127.0.0.1:8090'
+try {
+    # 面板端口跟着 config.json 的 monitorPort 走，别写死 8090。
+    $cfg0 = (Get-Content (Join-Path $script:NafxSchedRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json)
+    if ($cfg0 -and [int]$cfg0.monitorPort -gt 0) { $script:NafxPanelUrl = 'http://127.0.0.1:' + [int]$cfg0.monitorPort }
+} catch { }
 
 $script:NafxUtf8NoBom = New-Object Text.UTF8Encoding($false)
 
@@ -45,8 +50,10 @@ function Read-JsonLoose {
 function Write-JsonFile {
     param([string]$Path, $Obj)
     $dir = Split-Path -Parent $Path
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    $tmp = $Path + '.tmp'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    # 临时文件名带 PID：面板和 watchdog 会同时写 jobs-state.json，
+    # 固定 .tmp 名字可能互相覆盖/ Move 失败。
+    $tmp = $Path + '.tmp.' + $PID
     [IO.File]::WriteAllText($tmp, ($Obj | ConvertTo-Json -Depth 8), $script:NafxUtf8NoBom)
     Move-Item -LiteralPath $tmp -Destination $Path -Force
 }
@@ -55,7 +62,7 @@ function Write-JobLog {
     param([string]$Text)
     $line = ('[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Text)
     try {
-        if (-not (Test-Path $script:NafxLogDir)) { New-Item -ItemType Directory -Force -Path $script:NafxLogDir | Out-Null }
+        if (-not (Test-Path -LiteralPath $script:NafxLogDir)) { New-Item -ItemType Directory -Force -Path $script:NafxLogDir | Out-Null }
         Add-Content -LiteralPath $script:NafxJobsLog -Value $line -Encoding UTF8
     } catch { }
 }
@@ -168,13 +175,17 @@ function Test-Probe {
             # 每分钟白等 1.2 秒。降到 300ms：真的在启动的服务 300ms 内就能握手，
             # 断了就是断了，不用陪它耗时间。
             try {
+                $panelPort = 8090
+                try { $panelPort = ([Uri]$script:NafxPanelUrl).Port } catch { }
                 $c = New-Object System.Net.Sockets.TcpClient
-                $t = $c.BeginConnect('127.0.0.1', 8090, $null, $null)
+                $t = $c.BeginConnect('127.0.0.1', $panelPort, $null, $null)
                 $ok = $t.AsyncWaitHandle.WaitOne(300)
-                if ($ok -and $c.Connected) { $c.Close(); return [pscustomobject]@{ ok = $true; value = '8090 在监听' } }
+                if ($ok -and $c.Connected) { $c.Close(); return [pscustomobject]@{ ok = $true; value = ($panelPort.ToString() + ' 在监听') } }
                 $c.Close()
             } catch { }
-            return [pscustomobject]@{ ok = $false; value = '8090 不通' }
+            $panelPortTxt = '8090'
+            try { $panelPortTxt = ([Uri]$script:NafxPanelUrl).Port.ToString() } catch { }
+            return [pscustomobject]@{ ok = $false; value = ($panelPortTxt + ' 不通') }
         }
         'model' {
             try {
@@ -211,14 +222,24 @@ function Test-Probe {
 # ---------------- 忙不忙 ----------------
 
 function Test-AgentBusy {
-    $sf = Join-Path $script:NafxSchedRoot 'agent\state.json'
-    if (Test-Path -LiteralPath $sf) {
-        $s = Read-JsonLoose $sf
-        if ($s) {
-            $ph = [string]$s.phase
-            if ($ph -like '正在*' -or $ph -like '第 *') { return $true }
-            $st = [string]$s.status
-            if ($st -eq 'running' -or $st -eq 'queued' -or $st -eq 'busy' -or $st -eq 'waiting') { return $true }
+    # 并行多个槽位时，第 2..N 个任务写在 state_2.json ~ state_N.json，
+    # 只看 state.json 会漏掉它们。按 config.parallel 全看一遍。
+    $par = 1
+    try {
+        $cfgM = Read-JsonLoose (Join-Path $script:NafxSchedRoot 'config.json')
+        if ($cfgM -and [int]$cfgM.parallel -gt 0) { $par = [int]$cfgM.parallel }
+    } catch { }
+    if ($par -lt 1) { $par = 1 }
+    for ($si = 1; $si -le $par; $si++) {
+        $sf = if ($si -eq 1) { Join-Path $script:NafxSchedRoot 'agent\state.json' } else { Join-Path $script:NafxSchedRoot ('agent\state_' + $si + '.json') }
+        if (Test-Path -LiteralPath $sf) {
+            $s = Read-JsonLoose $sf
+            if ($s) {
+                $ph = [string]$s.phase
+                if ($ph -like '正在*' -or $ph -like '第 *') { return $true }
+                $st = [string]$s.status
+                if ($st -eq 'running' -or $st -eq 'queued' -or $st -eq 'busy' -or $st -eq 'waiting') { return $true }
+            }
         }
     }
     return $false
@@ -249,7 +270,15 @@ function Submit-NafxTask {
         if ($r -and $r.ok) {
             return [pscustomobject]@{ ok = $true; via = 'panel'; id = [string]$r.id; task = $Task; msg = ('已进队列（' + $r.id + '）') }
         }
-    } catch { }
+    } catch {
+        # 面板可能只是回包超时/报错，但任务其实已经入队。只要端口还在监听，
+        # 就绝不能再直跑一个 agent：那会重复执行并绕开队列。等下一轮 tick 重试。
+        $panelAlive = $false
+        try { $pp = Test-Probe 'panel'; if ($pp.ok) { $panelAlive = $true } } catch { }
+        if ($panelAlive) {
+            return [pscustomobject]@{ ok = $false; via = 'panel-error'; id = ''; task = $Task; msg = ('面板在线但投递失败，稍后重试：' + $_.Exception.Message) }
+        }
+    }
 
     # ② 面板死了：直接拉起 agent.ps1（否则"面板挂了"这类 job 永远跑不了）
     $agent = Join-Path $script:NafxSchedRoot 'agent\agent.ps1'
@@ -257,7 +286,7 @@ function Submit-NafxTask {
         return [pscustomobject]@{ ok = $false; via = 'none'; id = ''; task = $Task; msg = '找不到 agent.ps1' }
     }
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    if (-not (Test-Path $script:NafxLogDir)) { New-Item -ItemType Directory -Force -Path $script:NafxLogDir | Out-Null }
+    if (-not (Test-Path -LiteralPath $script:NafxLogDir)) { New-Item -ItemType Directory -Force -Path $script:NafxLogDir | Out-Null }
     $outLog = Join-Path $script:NafxLogDir ('jobs_' + $JobId + '_' + $stamp + '.log')
     $errLog = Join-Path $script:NafxLogDir ('jobs_' + $JobId + '_' + $stamp + '.err.log')
     try {
@@ -326,7 +355,8 @@ function Update-JobResults {
     if (-not (Test-Path -LiteralPath $hf)) { return }
     $text = Read-TextShared $hf
     if (-not $text) { return }
-    $lines = @(($text -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 40)
+    # 看最近 200 条：队列里连着压了好几条任务时，只回看 40 条会把较早提交的那条结果漏掉
+    $lines = @(($text -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 200)
     foreach ($k in @($State.Keys)) {
         $node = $State[$k]
         if (-not $node.submittedTask) { continue }
@@ -337,10 +367,21 @@ function Update-JobResults {
         if ($node.submittedAt) {
             try { $stale = (((Get-Date) - [datetime]::Parse([string]$node.submittedAt)).TotalMinutes -ge 45) } catch { }
         }
-        foreach ($ln in $lines) {
+        # 从最新一条往回找：history 是追加文件，正序第一条是最旧的，
+        # 第二次入队的同一个任务会立刻命中上一轮记录、把 queued 改成 done。
+        for ($li = $lines.Count - 1; $li -ge 0; $li--) {
+            $ln = $lines[$li]
             if (-not $ln) { continue }
             try { $rec = $ln | ConvertFrom-Json } catch { continue }
             if (-not $rec -or [string]$rec.task -ne [string]$node.submittedTask) { continue }
+            # 只认提交之后产生的记录（history 的 ts 是 MM-dd HH:mm:ss）。
+            if ($rec.PSObject.Properties.Name -contains 'ts' -and $rec.ts -and $node.submittedAt) {
+                try {
+                    $recAt = [datetime]::Parse((Get-Date -Format 'yyyy-') + [string]$rec.ts)
+                    if ($recAt -gt (Get-Date).AddDays(1)) { $recAt = $recAt.AddYears(-1) }
+                    if ($recAt -lt [datetime]::Parse([string]$node.submittedAt)) { continue }
+                } catch { }
+            }
             $node.lastStatus = [string]$rec.status
             $node.lastElapsed = [int]$rec.elapsed
             $msg = ''

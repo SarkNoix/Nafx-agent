@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx · 流程模板
 #  任务先归到某个 flow，flow 规定必须走哪几步。
 #  模型不负责想流程，只负责按流程填参数。
@@ -9,9 +9,9 @@ $script:Flows = @()
 function Set-FlowsPath {
     param([string]$Path)
     $script:Flows = @()
-    if (-not (Test-Path $Path)) { return }
+    if (-not (Test-Path -LiteralPath $Path)) { return }
     try {
-        $j = Get-Content $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $j = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
         $script:Flows = @($j.flows)
     } catch { $script:Flows = @() }
 }

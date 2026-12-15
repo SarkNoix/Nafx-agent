@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx · 模型专属文件查看器 / 编辑器 / 运行器
 #
 #  设计目标：
@@ -168,7 +168,7 @@ function Get-FileViewText {
         return ("$rel`n类型：$($type.Kind)；大小：$(Format-FileSize $it.Length)；这是二进制文件，不能当文本查看/编辑。`n建议：$($type.Run)")
     }
 
-    $all = @([IO.File]::ReadAllLines($Full, [Text.Encoding]::UTF8))
+    $all = @(Read-AiFileLinesSafe $Full)
     $count = $all.Count
     $startLine = 1
     if ($Start -gt 0) { $startLine = [Math]::Min($Start, [Math]::Max(1,$count)) }
@@ -201,9 +201,10 @@ function Backup-EditorFile {
     if (-not (Test-Path -LiteralPath $Full)) { return '' }
     try {
         $bkDir = Join-Path $script:AiRoot '.backup'
-        if (-not (Test-Path $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
+        if (-not (Test-Path -LiteralPath $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
         $bkName = (Split-Path $Full -Leaf) + '.' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
         Copy-Item -LiteralPath $Full -Destination (Join-Path $bkDir $bkName) -Force -ErrorAction SilentlyContinue
+        Remove-OldBackup
         return (Get-RelDisplay (Join-Path $bkDir $bkName))
     } catch { return '' }
 }
@@ -212,7 +213,7 @@ function Write-EditorFile {
     param([string]$Full, [string]$Text, [string]$PathLabel)
     Assert-CanWrite -Full $Full -RelPath $PathLabel
     $dir = Split-Path $Full -Parent
-    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $backup = Backup-EditorFile $Full
     Write-AiFileText $Full $Text
     return $backup
@@ -242,8 +243,17 @@ function Assert-EditorContentValid {
     param([string]$Full, [string]$Text)
     $ext = [IO.Path]::GetExtension($Full).ToLowerInvariant()
     if ($ext -eq '.json') {
-        try { $null = Test-Json -Json $Text -ErrorAction Stop }
-        catch { throw "JSON 不合法：$($_.Exception.Message)" }
+        # Test-Json 只在 PowerShell 6.2+ 才有；Nafx 用系统自带的 5.1 启动 agent，
+        # 原来这里会抛 CommandNotFound，被 catch 伪装成「JSON 不合法」，所有 JSON 都写不进去。
+        $jsonErr = ''
+        if (Get-Command Test-Json -ErrorAction SilentlyContinue) {
+            try { $null = Test-Json -Json $Text -ErrorAction Stop }
+            catch { $jsonErr = $_.Exception.Message }
+        } else {
+            try { $null = $Text | ConvertFrom-Json -ErrorAction Stop }
+            catch { $jsonErr = $_.Exception.Message }
+        }
+        if ($jsonErr) { throw "JSON 不合法：$jsonErr" }
     }
     if ($ext -eq '.ps1') {
         $parseErrors = $null
@@ -288,10 +298,14 @@ function Invoke-EditorAppend {
     $full = $paths[0]
     if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$(Get-RelDisplay $full)。新建请用 action=write。" }
     if (-not (Test-IsTextFile $full)) { throw "这是二进制文件，不能追加文本：$(Get-RelDisplay $full)" }
-    $old = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8)
+    $old = Read-AiFileTextSafe $full
     $add = [string]$Action.content
     if ([string]::IsNullOrEmpty($add)) { throw 'append 需要在 content 里给要追加的内容。' }
-    $newText = $old.TrimEnd("`r","`n") + "`r`n" + $add
+    # 保留原文件换行风格（LF 文件不要被整篇改成 CRLF）。
+    $eol = if ($old -match "`r`n") { "`r`n" } elseif ($old -match "`n") { "`n" } else { "`r`n" }
+    if ($old.Length -eq 0) { $newText = $add }
+    elseif ($old.EndsWith("`n")) { $newText = $old + $add }
+    else { $newText = $old + $eol + $add }
     Assert-EditorContentValid $full $newText
     $bak = Write-EditorFile $full $newText ([string]$Action.path)
     return "已追加到 $(Get-RelDisplay $full)（+$($add.Length) 字符）；旧版备份在 $bak"
@@ -310,13 +324,17 @@ function Invoke-EditorInsert {
     }
     $text = [string]$Action.content
     if ([string]::IsNullOrEmpty($text)) { throw 'insert 需要在 content 里给要插入的内容。' }
-    $all = @([IO.File]::ReadAllLines($full, [Text.Encoding]::UTF8))
+    $all = @(Read-AiFileLinesSafe $full)
     if ($n -gt $all.Count + 1) { throw "文件只有 $($all.Count) 行，不能插到第 $n 行；追加请用 action=append。" }
     $newLines = @()
     if ($n -eq 1) { $newLines = @($text -split "`r?`n") + $all }
     elseif ($n -eq $all.Count + 1) { $newLines = @($all) + @($text -split "`r?`n") }
     else { $newLines = @($all[0..($n-2)]) + @($text -split "`r?`n") + @($all[($n-1)..($all.Count-1)]) }
-    $newText = (($newLines -join "`r`n") + "`r`n")
+    # 保留原文件的换行风格与末尾是否有换行。
+    $oldText = Read-AiFileTextSafe $full
+    $eol = if ($oldText -match "`r`n") { "`r`n" } elseif ($oldText -match "`n") { "`n" } else { "`r`n" }
+    $newText = ($newLines -join $eol)
+    if ($oldText.Length -eq 0 -or $oldText.EndsWith("`n")) { $newText += $eol }
     Assert-EditorContentValid $full $newText
     $bak = Write-EditorFile $full $newText ([string]$Action.path)
     return "已在 $(Get-RelDisplay $full) 第 $n 行前插入 $($newLines.Count - $all.Count) 行；旧版备份在 $bak"
@@ -334,7 +352,7 @@ function Invoke-EditorReplace {
     foreach ($full in $paths) {
         if (-not (Test-Path -LiteralPath $full)) { $results += "跳过不存在：$(Get-RelDisplay $full)"; continue }
         if (-not (Test-IsTextFile $full)) { $results += "跳过二进制：$(Get-RelDisplay $full)"; continue }
-        $old = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8)
+        $old = Read-AiFileTextSafe $full
         $cnt = ([regex]::Matches($old, [regex]::Escape($find))).Count
         if ($cnt -le 0) { $results += "没找到：$(Get-RelDisplay $full)"; continue }
         $new = $old.Replace($find, $replace)
@@ -364,7 +382,7 @@ function Invoke-EditorRun {
     $info = Get-FileTypeInfo $full
 
     if ($ext -eq '.ps1') {
-        $scriptText = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8)
+        $scriptText = Read-AiFileTextSafe $full
         $risk = Test-ScriptSafety -Code $scriptText
         if ($risk) { throw ('这个脚本被安全策略拒绝，没有执行：' + $risk) }
         if ($scriptText -match '(?im)^\s*param\s*\(' -and [string]::IsNullOrWhiteSpace($args)) {
@@ -373,7 +391,7 @@ function Invoke-EditorRun {
         $inner = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; & ''' +
                  ($full -replace "'", "''") + ''''
         if (-not [string]::IsNullOrWhiteSpace($args)) { $inner += ' ' + $args }
-        $cmdLine = '-NoProfile -ExecutionPolicy Bypass -Command "' + ($inner -replace '"','\"') + '"'
+        $cmdLine = New-EncodedCommandLine $inner
         return Invoke-ChildScript -FilePath 'powershell.exe' -CommandLine $cmdLine -Label "run $rel"
     }
     if ($ext -in @('.bat','.cmd')) {
@@ -386,10 +404,15 @@ function Invoke-EditorRun {
         return Invoke-ChildScript -FilePath 'cmd.exe' -CommandLine $line -Enc $enc -Label "run $rel"
     }
     if ($ext -eq '.py') {
-        $py = Get-Command 'python' -ErrorAction SilentlyContinue
+        # 和 run_python 一样先过安全检查：file_editor run 不能变成绕过删除拦截的后门
+        $pyText = Read-AiFileTextSafe $full
+        $risk = Test-ScriptSafety -Code $pyText
+        if ($risk) { throw ('这个脚本被安全策略拒绝，没有执行：' + $risk) }
+        # 统一用 Find-PythonExe：PATH 里没有时也能找到 C:\Python312 等常见安装位置
         $exe = ''
-        $prefix = ''
-        if ($py -and $py.Source) { $exe = $py.Source; $prefix = '-u' }
+        $prefix = '-u'
+        $found = Find-PythonExe
+        if ($found) { $exe = $found }
         else {
             $py2 = Get-Command 'py' -ErrorAction SilentlyContinue
             if ($py2 -and $py2.Source) { $exe = $py2.Source; $prefix = '-3 -u' }
@@ -400,6 +423,9 @@ function Invoke-EditorRun {
         return Invoke-ChildScript -FilePath $exe -CommandLine $cmdLine -Label "run $rel"
     }
     if ($ext -in @('.js','.mjs','.cjs')) {
+        $jsText = Read-AiFileTextSafe $full
+        $risk = Test-ScriptSafety -Code $jsText
+        if ($risk) { throw ('这个脚本被安全策略拒绝，没有执行：' + $risk) }
         $node = Get-Command 'node' -ErrorAction SilentlyContinue
         if (-not $node -or -not $node.Source) { throw '本机找不到 Node.js；用 run_js（WSH/JScript）或 install 安装 Node。' }
         $cmdLine = '"' + $full + '"'
@@ -420,14 +446,24 @@ function Invoke-EditorRun {
         return Invoke-ChildScript -FilePath $bashPath -CommandLine $cmdLine -Label "run $rel"
     }
     if ($ext -eq '.exe') {
+        # 跑 exe 和 open_app 一样受 allowGui 开关管：关着就不许借 file_editor 绕过去。
+        if (-not $script:AiAllowGui) {
+            throw '没有运行程序的权限（config.json 里的 allowGui 现在是关的）。要运行 exe 请先在面板「设置」里打开 allowGui。'
+        }
         # 原生 Windows 程序通常按系统 ANSI 输出；中文机器用 936，避免控制台乱码。
         $enc = [Text.Encoding]::GetEncoding(0)
         return Invoke-ChildScript -FilePath $full -CommandLine $args -Enc $enc -Label "run $rel"
     }
     if ($ext -eq '.json') {
-        $jsonText = Get-Content -LiteralPath $full -Raw -Encoding UTF8
-        try { $null = Test-Json -Json $jsonText -ErrorAction Stop; return "JSON 合法：$rel（没有实际运行程序）" }
+    $jsonText = Read-AiFileTextSafe $full
+    if (Get-Command Test-Json -ErrorAction SilentlyContinue) {
+        try { $null = Test-Json -Json $jsonText -ErrorAction Stop }
         catch { throw "JSON 不合法：$($_.Exception.Message)" }
+    } else {
+        try { $null = $jsonText | ConvertFrom-Json -ErrorAction Stop }
+        catch { throw "JSON 不合法：$($_.Exception.Message)" }
+    }
+    return "JSON 合法：$rel（没有实际运行程序）"
     }
     if ($ext -eq '.html' -or $ext -eq '.htm') {
         return "HTML 不是命令行程序：$rel。要预览可以打开浏览器，或在目录起一个本地 HTTP 服务。"
@@ -451,7 +487,7 @@ function Get-EditorTypeGuide {
         @('.mjs','ES Module','UTF-8；Node 下用 import','file_editor run（Node）'),
         @('.cjs','CommonJS','UTF-8；Node 下用 require','file_editor run（Node）'),
         @('.sh','Shell 脚本','UTF-8；LF 换行','file_editor run（Git Bash）'),
-        @('.json','JSON 数据','UTF-8；不能加注释','用 Test-Json 校验'),
+        @('.json','JSON 数据','UTF-8；不能加注释','会先校验 JSON 语法'),
         @('.jsonl','JSON Lines','一行一个 JSON','逐行解析'),
         @('.csv','CSV 表格','UTF-8；保留表头','csv_preview / 技能'),
         @('.md','Markdown','UTF-8；面板会渲染','直接读/展示'),

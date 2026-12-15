@@ -4229,7 +4229,7 @@ header #btnHist:hover,header #btnSettings:hover{
     <!-- 自主模式卡片。
          用户明确要「手动触发才启动」，所以这里只有一个按钮 + 「干多久」选择，
          不做成一直开的开关。 -->
-    <div class="side-block">
+    <div class="side-block" data-key="auto">
       <h3>自主模式 <span class="cnt" id="autoTag">待命</span></h3>
       <div class="auto-row">
         <label class="auto-lbl">干</label>
@@ -4247,7 +4247,7 @@ header #btnHist:hover,header #btnSettings:hover{
       <button class="auto-stop" id="autoStop" style="display:none">停下</button>
     </div>
 
-    <div class="side-block">
+    <div class="side-block" data-key="config">
       <h3>配置 <span class="cnt" id="cfgModelTag"></span></h3>
       <div class="cfg-grid">
         <div class="cfg-cell wide"><i>模型</i><b id="cModel">—</b></div>
@@ -4259,7 +4259,7 @@ header #btnHist:hover,header #btnSettings:hover{
       </div>
     </div>
 
-    <div class="side-block">
+    <div class="side-block" data-key="context">
       <h3>上下文占用 <span class="cnt" id="ctxTag"></span></h3>
       <div class="quote">每一条消息，都值得等待</div>
       <div class="ctx-total">
@@ -4297,12 +4297,12 @@ header #btnHist:hover,header #btnSettings:hover{
       </div>
     </div>
 
-    <div class="side-block">
+    <div class="side-block" data-key="workspace">
       <h3>工作区 <span class="cnt" id="wsCount"></span></h3>
       <div class="file-list" id="fileList"><div class="file-empty">读取中…</div></div>
     </div>
 
-    <div class="side-block">
+    <div class="side-block" data-key="tools">
       <h3>工具 <span class="cnt" id="toolTag">点一下复制</span></h3>
       <input type="text" class="tool-search" id="toolSearch" placeholder="搜索工具…" oninput="renderTools()">
       <div class="quote">拿起工具，就是 agent</div>
@@ -4928,9 +4928,13 @@ function applyTheme(name){
    如果直接把默认值改成折叠，老用户的旧记录（大多是 true）会盖掉默认值，
    改了等于没改 —— 用户还会以为没生效。
    带上版本号，旧记录自动作废，所有人都从新的默认值开始。 */
-var SIDE_STATE_VER = 3;
+var SIDE_STATE_VER = 4;
 
 function sideKey(b){
+  // 优先用固定的 data-key：标题里带动态计数（待命→运行中），
+  // 用 textContent 当 key 一刷新状态就对不上、折叠状态丢失。
+  var dk = b.getAttribute && b.getAttribute('data-key');
+  if (dk) return dk;
   var h = b.querySelector('h3');
   return h ? h.textContent.trim() : ('sb' + Array.prototype.indexOf.call(b.parentElement.children, b));
 }
@@ -5022,13 +5026,20 @@ function applyDshDrawer(on){
        现在无论哪个主题都绑，也都清理行内残留。 */
     if (h && !h.getAttribute('data-dsh-bound')){
       h.setAttribute('data-dsh-bound', '1');
+      h.setAttribute('tabindex', '0');
+      h.setAttribute('role', 'button');
+      h.setAttribute('aria-expanded', b.classList.contains('closed') ? 'false' : 'true');
       h.addEventListener('click', function(){
         var blk = this.parentElement;
         foldBlock(blk);
+        this.setAttribute('aria-expanded', blk.classList.contains('closed') ? 'false' : 'true');
         // 折叠状态立刻落盘：换主题、刷新、重启都不丢
         var st = loadSideState();
         st[sideKey(blk)] = !blk.classList.contains('closed');
         saveSideState(st);
+      });
+      h.addEventListener('keydown', function(e){
+        if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); this.click(); }
       });
     }
 
@@ -5915,7 +5926,10 @@ function liveBox(st){
   var active = (st.status === 'running');
   var fin = (st.status === 'done' || st.status === 'error' ||
              st.status === 'timeout' || st.status === 'stuck' ||
-             st.status === 'interrupted');
+             st.status === 'interrupted' || st.status === 'failed' ||
+             st.status === 'maxsteps' || st.status === 'paused' ||
+             st.status === 'cancelled' || st.status === 'noop' ||
+             st.status === 'waiting');
   if (!active && !fin) return '';
 
   var steps = st.steps || [], sh = '';
@@ -6352,6 +6366,7 @@ function showAnswerBox(q, deadline, qid){
   curAsk = { id: qid || '', question: q, deadline: deadline };
   var ta = $('answerInput');
   if (ta) { ta.value = ''; ta.focus(); }
+  if (!askPollTimer) askPollTimer = setInterval(tickAnswerCd, 1000);
   tickAnswerCd();
 }
 
@@ -6453,14 +6468,19 @@ function tickDelCd(){
 function replyDelete(allow){
   if (!curDel) return;
   var id = curDel.id;
+  var ba = $('delAllow'), bd = $('delDeny');
+  if (ba) ba.disabled = true;
+  if (bd) bd.disabled = true;
   fetch('/api/answer', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ id: id, answer: allow ? 'allow' : 'deny' })
-  }).then(function(){
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if (!j || !j.ok){ toast((j && j.msg) || '提交失败', true); return; }
     toast(allow ? '已允许删除' : '已拒绝删除');
     hideDelBox();
-  }).catch(function(e){ toast('提交失败：' + e.message, true); });
+  }).catch(function(e){ toast('提交失败：' + e.message, true); })
+    .then(function(){ if (ba) ba.disabled = false; if (bd) bd.disabled = false; });
 }
 
 function sendAnswer(){
@@ -6502,6 +6522,7 @@ function bindAnswer(){
   if (dd) dd.onclick = function(){ replyDelete(false); };
   if (ta){
     ta.onkeydown = function(e){
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendAnswer(); }
     };
     ta.oninput = function(){
@@ -8227,7 +8248,7 @@ function openSettings(){
     '</div>' +
       '<div class="set-toggle-list">' +
         toggle('allowAnyPath','允许访问工作区外路径','allowAnyPath') +
-        toggle('allowGui','允许操作窗口 / GUI','',{help:'允许 agent 操作窗口、鼠标键盘。'}) +
+ toggle('allowGui','允许打开程序 / GUI','',{help:'允许 agent 用 open_app 打开程序或文件。'}) +
         toggle('allowAdmin','管理员权限（高风险）','',{danger:true,help:'允许以管理员权限运行；只在必要时打开。'}) +
       '</div>');
 
@@ -8412,6 +8433,7 @@ function autoGrow(){
 }
 input.oninput = autoGrow;
 input.onkeydown = function(e){
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); submit(); }
 };
 send.onclick = submit;

@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx · 联网工具（web_search / web_fetch）
 #  纯 PowerShell + .NET，不依赖任何外部模块
 #  - web_search: 抓 Bing 结果页并解析，返回标题/链接/摘要
@@ -96,18 +96,19 @@ function Invoke-WebRaw {
     try {
         $stream = $resp.GetResponseStream()
         $ms = New-Object System.IO.MemoryStream
-        # 分块读：大页面用 CopyTo 会撞上 ReadWriteTimeout，分块能边读边续命
-        $buf = New-Object byte[] 81920
-        $total = 0
-        $cap = 8MB
-        while ($total -lt $cap) {
-            $n = $stream.Read($buf, 0, $buf.Length)
-            if ($n -le 0) { break }
-            $ms.Write($buf, 0, $n)
-            $total += $n
-        }
-        $bytes = $ms.ToArray()
-        $ms.Dispose()
+        try {
+            # 分块读：大页面用 CopyTo 会撞上 ReadWriteTimeout，分块能边读边续命
+            $buf = New-Object byte[] 81920
+            $total = 0
+            $cap = 8MB
+            while ($total -lt $cap) {
+                $n = $stream.Read($buf, 0, $buf.Length)
+                if ($n -le 0) { break }
+                $ms.Write($buf, 0, $n)
+                $total += $n
+            }
+            $bytes = $ms.ToArray()
+        } finally { $ms.Dispose() }
         $charset = ''
         try { $charset = $resp.CharacterSet } catch { }
         $enc = $null

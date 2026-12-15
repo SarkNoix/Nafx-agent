@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx · 本地 AI 智能体
 #  模型：Qwen3-4B（llama.cpp 本地推理）
 #  用标准 function calling 调工具，能读写文件、跑 cmd/ps1、上网查
@@ -55,8 +55,8 @@ $script:ProgressFile = Join-Path $AgentDir 'logs\progress.md'
 # 新任务开跑先把上一轮的这两个文件清掉；分片自己跑时保留 ——
 # 那正是同一条任务的接力棒，清掉就等于让后一片从零开始。
 if (-not $script:NoSplit) {
-    try { if (Test-Path $script:PlanFile) { Remove-Item -LiteralPath $script:PlanFile -Force } } catch { }
-    try { if (Test-Path $script:ProgressFile) { Remove-Item -LiteralPath $script:ProgressFile -Force } } catch { }
+    try { if (Test-Path -LiteralPath $script:PlanFile) { Remove-Item -LiteralPath $script:PlanFile -Force } } catch { }
+    try { if (Test-Path -LiteralPath $script:ProgressFile) { Remove-Item -LiteralPath $script:ProgressFile -Force } } catch { }
 }
 
 # 字符估 token 的「校准系数」。
@@ -77,11 +77,22 @@ function Read-JsonFile([string]$Path) {
     return ($clean | ConvertFrom-Json)
 }
 
+function Save-ConfigFileAtomic([string]$Path, $Config) {
+    # 写 config.json：先把旧版备份成 .bak，再写临时文件改名。
+    # 断电/被杀时不会留下半截 JSON；改坏了还能从 .bak 找回上一版。
+    try {
+        if (Test-Path -LiteralPath $Path) { Copy-Item -LiteralPath $Path -Destination ($Path + '.bak') -Force -ErrorAction SilentlyContinue }
+    } catch { }
+    $tmpCfg = $Path + '.tmp'
+    [IO.File]::WriteAllText($tmpCfg, ($Config | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmpCfg -Destination $Path -Force
+}
+
 # ---- 加载 mod（<项目根>\mod\*.mod.json）----
 # mod 能在不改源码的前提下改配置、改工具、加人设、塞文档。
 # 必须在读 Cfg 之后、用 Cfg.maxSteps 之前，否则 mod 改的 maxSteps 不生效。
 $modsLoader = Join-Path $AgentDir 'mods.ps1'
-if (Test-Path $modsLoader) {
+if (Test-Path -LiteralPath $modsLoader) {
     . $modsLoader
     $script:ActiveMods = @(Get-Mods -Root $Root)
     if ($script:ActiveMods.Count -gt 0) {
@@ -148,7 +159,7 @@ if ($script:IsApiMode) {
     $script:ApiKey = ''
     $keyFile = Join-Path $Root 'api-key.json'
     try {
-        if (Test-Path $keyFile) {
+        if (Test-Path -LiteralPath $keyFile) {
             $kj = Read-JsonFile $keyFile
             $script:ApiKey = ([string]$kj.apiKey).Trim()
         }
@@ -180,7 +191,7 @@ if ($script:IsApiMode) {
 $Workspace = if ([IO.Path]::IsPathRooted([string]$Cfg.workspace)) { [string]$Cfg.workspace } else { Join-Path $Root ([string]$Cfg.workspace) }
 $LogDir    = Join-Path $AgentDir 'logs'
 $StateFile = if ($env:NAFX_STATE) { $env:NAFX_STATE } else { Join-Path $AgentDir 'state.json' }
-if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
+if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
 
 # ---- 实时进度通道 ----
 # 模型吐字很慢（CPU 上约 3.7 tok/s），一步 60-180 秒。
@@ -208,11 +219,20 @@ function Get-UsageTotals {
         apiInTok = 0; apiOutTok = 0; apiCacheTok = 0; cost = 0.0; currency = '¥'
     }
     try {
-        if (Test-Path $script:UsageFile) {
+        if (Test-Path -LiteralPath $script:UsageFile) {
             $o = [IO.File]::ReadAllText($script:UsageFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
             foreach ($k in @($u.Keys)) { if ($null -ne $o.$k) { $u[$k] = $o.$k } }
         }
-    } catch { }
+    } catch {
+        # 主文件读坏了就读 .bak（Add-Usage 每次写盘前留的旧版），别直接把用量清零
+        try {
+            $ub = $script:UsageFile + '.bak'
+            if (Test-Path -LiteralPath $ub) {
+                $o = [IO.File]::ReadAllText($ub, [Text.Encoding]::UTF8) | ConvertFrom-Json
+                foreach ($k in @($u.Keys)) { if ($null -ne $o.$k) { $u[$k] = $o.$k } }
+            }
+        } catch { }
+    }
     if (-not $u['since']) { $u['since'] = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
     return $u
 }
@@ -242,7 +262,12 @@ function Add-Usage([int]$InTok, [int]$OutTok, [int]$CacheTok) {
             $u['apiCacheTok'] = [int]$u['apiCacheTok'] + [Math]::Max(0, $CacheTok)
         }
         $u['cost'] = [Math]::Round($cost, 6)
-        [IO.File]::WriteAllText($script:UsageFile, ($u | ConvertTo-Json -Depth 3), (New-Object Text.UTF8Encoding($false)))
+        # 原子写：usage.json 被截成半截时，下一次 Get-UsageTotals 解析失败，累计数字直接归零
+        $uTmp = $script:UsageFile + '.tmp'
+        [IO.File]::WriteAllText($uTmp, ($u | ConvertTo-Json -Depth 3), (New-Object Text.UTF8Encoding($false)))
+        # 旧的一份留成 .bak：主文件真坏了还能从备份读回来
+        try { if (Test-Path -LiteralPath $script:UsageFile) { Copy-Item -LiteralPath $script:UsageFile -Destination ($script:UsageFile + '.bak') -Force -ErrorAction SilentlyContinue } } catch { }
+        Move-Item -LiteralPath $uTmp -Destination $script:UsageFile -Force
     } catch { }
 }
 
@@ -308,7 +333,7 @@ try {
     Set-MemoryDir (Join-Path $AgentDir 'memory')
     $MemoryLoaded = $true
 } catch { Write-Log ('  经验记忆加载失败：' + $_.Exception.Message) }
-Set-AiRoot -Path $Workspace -TimeoutSeconds ([int]$Cfg.stepTimeoutSeconds) -MaxOutput ([int]$Cfg.maxOutputChars) -AllowAnyPath:([bool]$Cfg.allowAnyPath)
+Set-AiRoot -Path $Workspace -TimeoutSeconds ([int]$Cfg.stepTimeoutSeconds) -MaxOutput ([int]$Cfg.maxOutputChars) -AllowAnyPath:([bool]$Cfg.allowAnyPath) -AllowGui:([bool]$Cfg.allowGui)
 Initialize-AiWorkspace
 
 $SystemPrompt   = Get-Content (Join-Path $AgentDir 'prompt.md') -Raw -Encoding UTF8
@@ -323,7 +348,7 @@ $ProjectSections = @()
 $ProjectPrompt   = ''
 try {
     $projPath = Join-Path $AgentDir 'project.md'
-    if (Test-Path $projPath) {
+    if (Test-Path -LiteralPath $projPath) {
         $projLines = [IO.File]::ReadAllLines($projPath, [Text.Encoding]::UTF8)
         # 按 ## 标题切段，保留标题和正文
         $cur = $null
@@ -377,7 +402,7 @@ function Get-ProjectPromptFor {
     # 只有「做个X系统/工具」这种得自己想架构的才给。
     $hasFileList = ($t -match '包含|包括|三个文件|两个文件|这几个文件')
     if (-not $hasFileList -and $t -match '做个|做一个|实现一个|开发一个|管理系统') {
-        $pick += @('做项目：先想清楚，再动手', '多步任务先列清单，而且要列出"用什么方法"')
+        $pick += @('做项目：先想清楚，再动手', '多步任务：计划里要带方法')
     }
 
     if ($pick.Count -eq 0) { return '' }   # 都不沾边就不给，别占上下文
@@ -824,7 +849,7 @@ function Write-State {
         # 于是每次写状态都失败，state.json 永远停在最初那个初始值。
         # 实测：「任务跑完了，面板还是第1路 准备 / 0s」就是这个原因。
         # 改用 Move-Item -Force：同卷覆盖是原子的，而且这里能用。
-        if (Test-Path $StateFile) {
+        if (Test-Path -LiteralPath $StateFile) {
             Move-Item -LiteralPath $tmpState -Destination $StateFile -Force -ErrorAction SilentlyContinue
         } else {
             [IO.File]::Move($tmpState, $StateFile)
@@ -1165,9 +1190,9 @@ function Get-SessionHistory {
     #   ③ 最后两条永远带上，保证「刚才聊到哪」不断线。
     param([int]$MaxTurns = 4, [int]$MaxCharsPerMsg = 400, [string]$Task = '')
     $out = @()
-    if (-not (Test-Path $SessionFile)) { return $out }
+    if (-not (Test-Path -LiteralPath $SessionFile)) { return $out }
     try {
-        $lines = @(Get-Content $SessionFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+        $lines = @(Get-Content -LiteralPath $SessionFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
     } catch { return $out }
     if ($lines.Count -eq 0) { return $out }
 
@@ -1334,8 +1359,8 @@ function Add-SessionNote {
                ',"ok":true,"files":[],"raw":""}'
         $kept = @()
         $placed = $false
-        if (Test-Path $sf) {
-            foreach ($ln in @(Get-Content $sf -Encoding UTF8 | Where-Object { $_.Trim() })) {
+        if (Test-Path -LiteralPath $sf) {
+            foreach ($ln in @(Get-Content -LiteralPath $sf -Encoding UTF8 | Where-Object { $_.Trim() })) {
                 $isSame = $false
                 try {
                     $o = $ln | ConvertFrom-Json
@@ -1354,8 +1379,11 @@ function Add-SessionNote {
             }
         }
         if (-not $placed) { $kept += $rec }
-        [IO.File]::WriteAllLines($sf, $kept, (New-Object Text.UTF8Encoding($false)))
-        [IO.File]::WriteAllLines($sf, $kept, (New-Object Text.UTF8Encoding($false)))
+        # 先写临时文件再改名：写到一半失败也不会把整份会话截断。
+        # （这台机器上不用 [IO.File]::Replace —— 它会报「路径的形式不合法」，Write-State 里记过这个坑）
+        $noteTmp = $sf + '.tmp'
+        [IO.File]::WriteAllLines($noteTmp, $kept, (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $noteTmp -Destination $sf -Force
     } catch { }
 }
 
@@ -1395,7 +1423,7 @@ function Add-SessionTurn {
                 ',"raw":' + (To-JsonStr $Raw) +
                 $(if ($Kind) { ',"kind":' + (To-JsonStr $Kind) } else { '' }) +
                 $meterJson + '}'
-        Add-Content -Path $SessionFile -Value $line -Encoding UTF8
+        Add-Content -LiteralPath $SessionFile -Value $line -Encoding UTF8
 
         # 截断只在偶尔做一次。
         # 原来每写一条都要读整个文件、数行数、超了再整个重写 ——
@@ -1404,7 +1432,7 @@ function Add-SessionTurn {
         # 改成每 20 次才检查，其余 19 次就是一次纯追加。
         $script:sessWrites = [int]$script:sessWrites + 1
         if ($script:sessWrites % 20 -eq 0) {
-            $all = @(Get-Content $SessionFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+            $all = @(Get-Content -LiteralPath $SessionFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
             # 120 条。原来是 60，聊久一点前面的记录就被滚掉了。
             if ($all.Count -gt 120) {
                 [IO.File]::WriteAllLines($SessionFile, @($all | Select-Object -Last 120), (New-Object Text.UTF8Encoding($false)))
@@ -1468,6 +1496,10 @@ function Format-ToolCallMessage {
         $args['find'] = [string]$Act.find
         $args['replace'] = [string]$Act.replace
     }
+    elseif ($tool -eq 'multi_edit') {
+        $args['path'] = [string]$Act.path
+        $args['edits'] = @($Act.edits)
+    }
     elseif ($tool -in @('read_file', 'list_dir', 'make_dir', 'delete_path', 'run_ps1', 'run_bat')) {
         $args['path'] = [string]$Act.path
     }
@@ -1480,7 +1512,11 @@ function Format-ToolCallMessage {
     $first = $true
     foreach ($k in $args.Keys) {
         if (-not $first) { $argJson += ',' }
-        $argJson += (To-JsonStr $k) + ':' + (To-JsonStr ([string]$args[$k]))
+        if ($k -eq 'edits') {
+            $argJson += (To-JsonStr $k) + ':' + (ConvertTo-Json -InputObject @($args[$k]) -Depth 5 -Compress)
+        } else {
+            $argJson += (To-JsonStr $k) + ':' + (To-JsonStr ([string]$args[$k]))
+        }
         $first = $false
     }
     $argJson += '}'
@@ -1605,7 +1641,7 @@ function Write-LivePhase {
         $json = $script:LiveState | ConvertTo-Json -Depth 6 -Compress
         $tmp = $script:LiveStateFile + '.tmp'
         [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
-        if (Test-Path $script:LiveStateFile) {
+        if (Test-Path -LiteralPath $script:LiveStateFile) {
             Move-Item -LiteralPath $tmp -Destination $script:LiveStateFile -Force -ErrorAction SilentlyContinue
         } else {
             [IO.File]::Move($tmp, $script:LiveStateFile)
@@ -2149,7 +2185,7 @@ function Expand-ServerContext {
             if ($cfgNow.llamaCpuDir) { [string]$cfgNow.llamaCpuDir } else { 'llama' }
         }
         $exe = Join-Path $Root ($llamaDir.Trim('\') + '\llama-server.exe')
-        if (-not (Test-Path $exe)) { $exe = Join-Path $Root 'llama\llama-server.exe' }
+        if (-not (Test-Path -LiteralPath $exe)) { $exe = Join-Path $Root 'llama\llama-server.exe' }
         $model = [string]$cfgNow.model
         if (-not [IO.Path]::IsPathRooted($model)) { $model = Join-Path $Root $model }
         $threads = if ([int]$cfgNow.threads -gt 0) { [int]$cfgNow.threads } else { 4 }
@@ -2166,7 +2202,7 @@ function Expand-ServerContext {
         Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Seconds 3
         $cfgNow.context = $target
-        [IO.File]::WriteAllText($cfgPath, ($cfgNow | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
+        Save-ConfigFileAtomic $cfgPath $cfgNow
         $logDir2 = Join-Path $Root 'logs'
         Start-Process -FilePath $exe -ArgumentList $cargs -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $logDir2 'server.out.log') `
@@ -2182,7 +2218,7 @@ function Expand-ServerContext {
             Write-Log '  [紧急扩上下文] 新配置起不来，回退原上下文'
             Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
             $cfgNow.context = $cur
-            [IO.File]::WriteAllText($cfgPath, ($cfgNow | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
+            Save-ConfigFileAtomic $cfgPath $cfgNow
             return $false
         }
         try {
@@ -2204,7 +2240,7 @@ function Expand-ServerContext {
 function Get-WsSnapshot([int]$Max = 12) {
     try {
         $root = if ($script:AiRoot) { [string]$script:AiRoot } else { (Get-Location).Path }
-        if (-not (Test-Path $root)) { return '（工作区不存在）' }
+        if (-not (Test-Path -LiteralPath $root)) { return '（工作区不存在）' }
         $items = @(Get-ChildItem -LiteralPath $root -Force -ErrorAction SilentlyContinue |
                    Where-Object { $_.Name -notmatch '^(\.|logs?$)' } |
                    Sort-Object LastWriteTime -Descending | Select-Object -First $Max)
@@ -2271,14 +2307,19 @@ function Invoke-ChatTask {
     }
     $msgs += '{"role":"user","content":' + (To-JsonStr $Text) + '}'
 
-    $body = '{"model":"qwen","messages":[' + ($msgs -join ',') +
+    $body = '{"model":' + (To-JsonStr $script:ApiModelName) + ',"messages":[' + ($msgs -join ',') +
             '],"temperature":0.8,"top_p":0.9,"max_tokens":300}'
     try {
+        $chatHeaders = @{}
+        if ($script:ApiKey) { $chatHeaders['Authorization'] = 'Bearer ' + $script:ApiKey }
         $resp = Invoke-WebRequest "$Api/chat/completions" -Method Post `
             -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
+            -Headers $chatHeaders `
             -UseBasicParsing -TimeoutSec 180
         $reply = [string](($resp.Content | ConvertFrom-Json).choices[0].message.content)
     } catch {
+        # 原来只回一句固定文案，失败原因全丢了；写进日志排查才有线索
+        try { Write-Log ('  [闲聊] 模型请求失败：' + $_.Exception.Message) } catch { }
         $reply = '我这边没答上来，稍后再试一次。'
     }
     if ([string]::IsNullOrWhiteSpace($reply)) { $reply = '嗯，我在。' }
@@ -2417,7 +2458,7 @@ function Confirm-Delete {    param([string]$Target, [object]$State, [int]$StepNu
     $ansFile = Join-Path $AgentDir 'answer.json'
     $waitSec = 180
 
-    if (Test-Path $ansFile) { Remove-Item $ansFile -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $ansFile) { Remove-Item $ansFile -Force -ErrorAction SilentlyContinue }
 
     $askObj = [ordered]@{
         id       = $askId
@@ -2429,7 +2470,10 @@ function Confirm-Delete {    param([string]$Target, [object]$State, [int]$StepNu
         seconds  = $waitSec
     }
     try {
-        [IO.File]::WriteAllText($askFile, (($askObj | ConvertTo-Json -Compress)), (New-Object Text.UTF8Encoding($false)))
+        # 面板每 350ms 轮询 ask.json，写 tmp 再换名，别让它读到半截 JSON 报错
+        $askTmp = $askFile + '.tmp'
+        [IO.File]::WriteAllText($askTmp, (($askObj | ConvertTo-Json -Compress)), (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $askTmp -Destination $askFile -Force
     } catch { }
 
     $State.status  = 'waiting'
@@ -2448,7 +2492,7 @@ function Confirm-Delete {    param([string]$Target, [object]$State, [int]$StepNu
     $lastTick = -1
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 400
-        if (Test-Path $ansFile) {
+        if (Test-Path -LiteralPath $ansFile) {
             try {
                 $raw = [IO.File]::ReadAllText($ansFile, [Text.Encoding]::UTF8)
                 if ($raw.Trim()) {
@@ -2465,8 +2509,8 @@ function Confirm-Delete {    param([string]$Target, [object]$State, [int]$StepNu
         }
     }
 
-    Remove-Item $askFile -Force -ErrorAction SilentlyContinue
-    Remove-Item $ansFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $askFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $ansFile -Force -ErrorAction SilentlyContinue
 
     if ($null -eq $answer) {
         Write-Log ("  [删除确认] 超时没有得到批准，按拒绝处理")
@@ -2595,7 +2639,7 @@ function Write-Closing {
         # 面板合并时会把 running 混进来，看起来像「还在跑」。
         try {
             $hb = $script:LiveStateFile -replace '\.json$', '.hb.json'
-            if (Test-Path $hb) { Remove-Item $hb -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $hb) { Remove-Item $hb -Force -ErrorAction SilentlyContinue }
         } catch { }
     } catch { }
     $color = if ($Status -eq 'done') { 'Green' } else { 'Red' }
@@ -2675,7 +2719,7 @@ $sessionMsgs = @()
 try {
     $genFile = Join-Path $LogDir 'session_gen.txt'
     $genTs = [datetime]::MinValue
-    if (Test-Path $genFile) {
+    if (Test-Path -LiteralPath $genFile) {
         try {
             $gt = ([IO.File]::ReadAllText($genFile, [Text.Encoding]::UTF8)).Trim()
             if ($gt) { $genTs = [datetime]::Parse($gt, [Globalization.CultureInfo]::InvariantCulture) }
@@ -2934,12 +2978,12 @@ if ($reasonBody) {
 # 只读文件、不走模型，几十 token 的事；比把上一步原文搬进对话便宜两个数量级。
 if ($script:NoSplit) {
     try {
-        if (Test-Path $script:PlanFile) {
+        if (Test-Path -LiteralPath $script:PlanFile) {
             $planMd = ([IO.File]::ReadAllText($script:PlanFile, [Text.Encoding]::UTF8)).Trim()
             if ($planMd.Length -gt 800) { $planMd = $planMd.Substring(0, 800) + "`n…（后面截断了，需要时用 read_file 看 agent\logs\plan.md）" }
             $sysFull = $sysFull + "`n`n## 这条任务的计划（你正在执行其中一片，照它接着做）`n`n" + $planMd
         }
-        if (Test-Path $script:ProgressFile) {
+        if (Test-Path -LiteralPath $script:ProgressFile) {
             $pl = @(Get-Content -LiteralPath $script:ProgressFile -Encoding UTF8 -ErrorAction SilentlyContinue |
                     Where-Object { $_.Trim() })
             if ($pl.Count -gt 0) {
@@ -3070,7 +3114,7 @@ Add-SessionTurn -Role 'user' -Content $TaskText -Ok $true
 # 前端会一直显示"等你回答"，看起来像界面卡死。
 foreach ($stale in @('ask.json', 'answer.json')) {
     $sp = Join-Path $AgentDir $stale
-    if (Test-Path $sp) { Remove-Item $sp -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $sp) { Remove-Item $sp -Force -ErrorAction SilentlyContinue }
 }
 
 $state = [pscustomobject]@{
@@ -3537,7 +3581,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
     # 工具表一变，llama 的 KV 缓存前缀就整段作废（实测重算 3000 token ≈ 4 分钟），
     # 而每步历史都在长，小超就砍会导致「这步砍、下步又想砍」，一步一变、步步重算。
     # 所以：同一个任务里只允许降档一次，而且必须超得够多（>400 tok）才动。
-    if ($overflowTok -gt 400 -and -not $script:ToolsTrimmedOnce -and @($script:ActiveFlowTools).Count -gt 8) {
+    if ($overflowTok -gt 400 -and -not $script:ToolsTrimmedOnce -and @($script:ActiveFlowTools).Count -gt 2) {
         $before = @($script:ActiveFlowTools).Count
         $trimmed = Trim-ToolsToBudget -Names $script:ActiveFlowTools -Budget $roomForTools
         if (@($trimmed).Count -lt $before) {
@@ -3608,7 +3652,10 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                         $o.phase = $phNow
                         $o.elapsed = [double]$Clock.Elapsed.TotalSeconds
                         $j = $o | ConvertTo-Json -Depth 6 -Compress
-                        [IO.File]::WriteAllText($HbFile, $j, (New-Object Text.UTF8Encoding($false)))
+                        # 面板靠 mtime 判断「它还活着」，写一半被读到会误判心跳断了，走 tmp 再换名
+                        $hbTmp = $HbFile + '.tmp'
+                        [IO.File]::WriteAllText($hbTmp, $j, (New-Object Text.UTF8Encoding($false)))
+                        Move-Item -LiteralPath $hbTmp -Destination $HbFile -Force
                     } catch { }
                 }
             }
@@ -4116,6 +4163,9 @@ Add-SessionNote -Text $bcSay -Kind 'say'
             $pv = $p.Value
             if ($p.Name -in @('paths','files') -and $pv -is [System.Array]) {
                 $pv = (@($pv) | ForEach-Object { [string]$_ }) -join "`n"
+            } elseif ($p.Name -eq 'edits') {
+                # multi_edit 的 edits 是对象数组，不能 [string] 强转；否则工具收到空数组。
+                $pv = @($pv)
             } else {
                 $pv = [string]$pv
             }
@@ -4392,7 +4442,7 @@ Add-SessionNote -Text $bcSay -Kind 'say'
                     $to = Join-Path $Workspace $mp.want
                     $toDir = Split-Path $to -Parent
                     try {
-                        if ($toDir -and -not (Test-Path $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
+                        if ($toDir -and -not (Test-Path -LiteralPath $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
                         Move-Item -LiteralPath $mp.from -Destination $to -Force
                         Write-Log ('  [自动挪位] ' + $mp.from + ' → ' + $mp.want)
                     } catch { Write-Log ('  [自动挪位失败] ' + $_.Exception.Message) }
@@ -4592,7 +4642,7 @@ Add-SessionNote -Text $bcSay -Kind 'say'
         # 模型完全不知道前面问过什么 —— 于是就出现「问了目录又问干什么」。
         $waitSec = 180
 
-        if (Test-Path $ansFile) { Remove-Item $ansFile -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $ansFile) { Remove-Item $ansFile -Force -ErrorAction SilentlyContinue }
 
         $askObj = [ordered]@{
             id       = $askId
@@ -4602,7 +4652,9 @@ Add-SessionNote -Text $bcSay -Kind 'say'
             seconds  = $waitSec
         }
         try {
-            [IO.File]::WriteAllText($askFile, (($askObj | ConvertTo-Json -Compress)), (New-Object Text.UTF8Encoding($false)))
+            $askTmp = $askFile + '.tmp'
+            [IO.File]::WriteAllText($askTmp, (($askObj | ConvertTo-Json -Compress)), (New-Object Text.UTF8Encoding($false)))
+            Move-Item -LiteralPath $askTmp -Destination $askFile -Force
         } catch { }
 
         $state.status = 'waiting'
@@ -4631,7 +4683,7 @@ Add-SessionNote -Text $bcSay -Kind 'say'
 
             if (Test-Path (Join-Path $AgentDir 'stop.flag')) { break }
 
-            if (Test-Path $ansFile) {
+            if (Test-Path -LiteralPath $ansFile) {
                 try {
                     $ans = Get-Content $ansFile -Raw -Encoding UTF8 | ConvertFrom-Json
                     if ($ans.id -eq $askId -and -not [string]::IsNullOrWhiteSpace([string]$ans.answer)) {
@@ -4642,8 +4694,8 @@ Add-SessionNote -Text $bcSay -Kind 'say'
             }
         }
 
-        if (Test-Path $askFile) { Remove-Item $askFile -Force -ErrorAction SilentlyContinue }
-        if (Test-Path $ansFile) { Remove-Item $ansFile -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $askFile) { Remove-Item $askFile -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $ansFile) { Remove-Item $ansFile -Force -ErrorAction SilentlyContinue }
 
         if (-not $userAnswer) {
             # 原来是「问不到就整轮结束」：状态标 timeout、后面该做的全丢。
@@ -4711,7 +4763,10 @@ Add-SessionNote -Text $bcSay -Kind 'say'
         # 让模型在对话里复述计划，几十上百 token 就得一直占着上下文。
         try {
             $md = "# 任务：$TaskText`n`n" + (($planList | ForEach-Object { '- [ ] ' + [string]$_.text }) -join "`n")
-            [IO.File]::WriteAllText($script:PlanFile, $md, (New-Object Text.UTF8Encoding($false)))
+            # 面板会读 Plan.md 显示进度，同样写 tmp 再换名
+            $planTmp = $script:PlanFile + '.tmp'
+            [IO.File]::WriteAllText($planTmp, $md, (New-Object Text.UTF8Encoding($false)))
+            Move-Item -LiteralPath $planTmp -Destination $script:PlanFile -Force
         } catch { }
 
         # ---- 量化检查：步骤是不是太空泛 ----
@@ -5035,8 +5090,8 @@ Add-SessionNote -Text $bcSay -Kind 'say'
     # 它看不到自己刚才挪过什么。
     # 历史窗口已经加宽了，但这条也硬拦一下：一个源文件只应该被挪一次。
     # 挪第二次说明它在乱试，直接告诉它「这个已经挪过了，换下一个」。
-    if ($ok -and $toolName -eq 'move_path' -and $Action.path) {
-        $srcKey = ([string]$Action.path) -replace '/', '\'
+    if ($ok -and $toolName -eq 'move_path' -and $act.path) {
+        $srcKey = ([string]$act.path) -replace '/', '\'
         $prevMoves = @($state.steps | Where-Object {
             [string]$_.tool -eq 'move_path' -and ([string]$_.arg -replace '/', '\') -like ($srcKey + '*')
         })
@@ -5140,7 +5195,7 @@ Add-SessionNote -Text $bcSay -Kind 'say'
         }
     }
 
-    $stepFp = $stepArg + '|' + [string]$Action.command
+    $stepFp = $stepArg + '|' + [string]$act.command
     # think/say/note 是过程动作，不是“对同一目标重复操作”。
     # 以前把 3 次 think 算成绕圈，模型每做一步就 think，于是刚写完脚本就被强制收尾。
     $metaTools = @('think', 'say', 'note', 'finish', 'plan', 'rethink')
@@ -5325,8 +5380,8 @@ try {
     # 处理：如果会话里最后一条 assistant（kind=say）和这次答案高度重合，
     # 就把它删掉 —— 反正 finish 的答案马上就写进去了。
     try {
-        if (Test-Path $SessionFile) {
-            $allL = @(Get-Content $SessionFile -Encoding UTF8 | Where-Object { $_.Trim() })
+        if (Test-Path -LiteralPath $SessionFile) {
+            $allL = @(Get-Content -LiteralPath $SessionFile -Encoding UTF8 | Where-Object { $_.Trim() })
             $norm = { param($s) ($s -replace '\s+', '').Trim() }
             $ansNorm = & $norm $sessText
             $keptL = @()
@@ -5417,7 +5472,7 @@ try {
     }
     $line = ConvertTo-Json -InputObject $rec -Depth 6 -Compress
     Add-Content -Path $HistFile -Value $line -Encoding UTF8
-    $all = @(Get-Content $HistFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+    $all = @(Get-Content -LiteralPath $HistFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
     if ($all.Count -gt 200) {
         [IO.File]::WriteAllLines($HistFile, @($all | Select-Object -Last 200), (New-Object Text.UTF8Encoding($false)))
     }

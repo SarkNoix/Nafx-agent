@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx Mod 加载器
 #
 #  一个 mod 就是一个 .mod.json 文件，放在 <项目根>\mod\ 下面。
@@ -41,10 +41,10 @@ function Get-Mods {
         [switch]$IncludeDisabled
     )
     $dir = Get-ModDir -Root $Root
-    if (-not (Test-Path $dir)) { return @() }
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
 
     $list = New-Object System.Collections.ArrayList
-    $files = @(Get-ChildItem $dir -Filter '*.mod.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.mod.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)
     foreach ($f in $files) {
         try {
             $raw = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8)

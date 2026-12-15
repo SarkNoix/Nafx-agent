@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx 内存分配器
 #  按当前可用内存，自动挑一套跑得稳的 llama-server 参数
 #
@@ -413,7 +413,11 @@ if ($Apply) {
     $json = [IO.File]::ReadAllText($CfgPath, [Text.Encoding]::UTF8)
     $json2 = [regex]::Replace($json, '("context"\s*:\s*)\d+', ('${1}' + $best.Context))
     if ($json2 -ne $json) {
-        [IO.File]::WriteAllText($CfgPath, $json2, (New-Object Text.UTF8Encoding($false)))
+        # 改前先留一份 .bak，再写 tmp 覆盖；半路断电原配置也还在
+        try { Copy-Item -LiteralPath $CfgPath -Destination ($CfgPath + '.bak') -Force -ErrorAction SilentlyContinue } catch { }
+        $cfgTmp = $CfgPath + '.tmp'
+        [IO.File]::WriteAllText($cfgTmp, $json2, (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $cfgTmp -Destination $CfgPath -Force
         Write-Line2 ("已把 config.json 的 context 改成 " + $best.Context) 'Green'
     } else {
         Write-Line2 ("config.json 的 context 已经是 " + $best.Context + "，没动") 'Gray'

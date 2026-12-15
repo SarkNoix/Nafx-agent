@@ -1,4 +1,4 @@
-﻿param([switch]$NoBrowser, [string]$ConfigFile = 'config.json')
+param([switch]$NoBrowser, [string]$ConfigFile = 'config.json')
 
 # ============================================================
 #  Nafx · 模型服务启动器
@@ -9,12 +9,19 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $cfgPath = $ConfigFile
 if (-not [IO.Path]::IsPathRooted($cfgPath)) { $cfgPath = Join-Path $Root $cfgPath }
-if (-not (Test-Path $cfgPath)) {
+if (-not (Test-Path -LiteralPath $cfgPath)) {
     Write-Host ('找不到配置文件：' + $cfgPath) -ForegroundColor Red
     exit 1
 }
 Write-Host ('配置文件：' + (Split-Path $cfgPath -Leaf)) -ForegroundColor DarkGray
-$Cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+try {
+    $Cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+} catch {
+    Write-Host ('配置文件读不了（JSON 可能写坏了）：' + $_.Exception.Message) -ForegroundColor Red
+    $bak = $cfgPath + '.bak'
+    if (Test-Path -LiteralPath $bak) { Write-Host ('可以试着手动把备份恢复回去：' + $bak) -ForegroundColor Yellow }
+    exit 1
+}
 
 function Resolve-AppPath([string]$p) {
     if ([string]::IsNullOrWhiteSpace($p)) { return $p }
@@ -50,8 +57,8 @@ $Mode = if ($Cfg.modelMode) { ([string]$Cfg.modelMode).Trim().ToLower() } else {
 $NeedLocal = ($Mode -ne 'api')
 
 if ($NeedLocal) {
-    if (-not (Test-Path $Server)) { Write-Host ('找不到 llama-server：' + $Server) -ForegroundColor Red; exit 1 }
-    if (-not (Test-Path $ModelPath)) { Write-Host ('找不到模型：' + $ModelPath) -ForegroundColor Red; exit 1 }
+    if (-not (Test-Path -LiteralPath $Server)) { Write-Host ('找不到 llama-server：' + $Server) -ForegroundColor Red; exit 1 }
+    if (-not (Test-Path -LiteralPath $ModelPath)) { Write-Host ('找不到模型：' + $ModelPath) -ForegroundColor Red; exit 1 }
 }
 
 if ($NeedLocal -and (-not (Test-AiUp))) {
@@ -97,7 +104,7 @@ if ($NeedLocal -and (-not (Test-AiUp))) {
     $ctxSize = [int]$Cfg.context
     try {
         $memScript = Join-Path $Root 'scripts\nafx-memory.ps1'
-        if (Test-Path $memScript) {
+        if (Test-Path -LiteralPath $memScript) {
             # 不能直接写 `& powershell`：有些会话的 PATH 里没有
             # System32\WindowsPowerShell\v1.0（实测就踩过，脚本静默回退成
             # 配置里的固定值，KV 档位永远选不对）。先按名字找，找不到用全路径。
@@ -105,7 +112,7 @@ if ($NeedLocal -and (-not (Test-AiUp))) {
             try { $memExe = (Get-Command powershell -ErrorAction SilentlyContinue).Source } catch { }
             if (-not $memExe) {
                 $cand = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-                if (Test-Path $cand) { $memExe = $cand }
+                if (Test-Path -LiteralPath $cand) { $memExe = $cand }
             }
             $memOut = & $memExe -NoProfile -ExecutionPolicy Bypass -File $memScript -ForLauncher 2>$null
             $memObj = $null
@@ -204,7 +211,7 @@ if ($NeedLocal -and (-not (Test-AiUp))) {
         $tplFile = [string]$prof.chatTemplateFile
         if (-not [string]::IsNullOrWhiteSpace($tplFile)) {
             if (-not [IO.Path]::IsPathRooted($tplFile)) { $tplFile = Join-Path $Root $tplFile }
-            if (Test-Path $tplFile) {
+            if (Test-Path -LiteralPath $tplFile) {
                 $argList += @('--chat-template-file', $tplFile)
             } else {
                 Write-Host ('  [警告] 模板文件不存在：' + $tplFile) -ForegroundColor Yellow
@@ -301,9 +308,9 @@ if ($NeedLocal -and (-not (Test-AiUp))) {
     try {
         $warmScript = Join-Path $Root 'scripts\nafx-warmup.ps1'
         $warmOn = -not ($Cfg -and ($Cfg.warmupOnStart -eq $false))
-        if ((Test-Path $warmScript) -and $warmOn) {
+        if ((Test-Path -LiteralPath $warmScript) -and $warmOn) {
             $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            if (-not (Test-Path $psExe)) { $psExe = 'powershell.exe' }
+            if (-not (Test-Path -LiteralPath $psExe)) { $psExe = 'powershell.exe' }
             Start-Process -FilePath $psExe `
                 -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $warmScript, '-Quiet') `
                 -WindowStyle Hidden | Out-Null
@@ -322,15 +329,24 @@ if (-not $NoBrowser) {
     # 注意：开的是面板地址，不是模型端口
     $panelPort = if ($Cfg.monitorPort) { [int]$Cfg.monitorPort } else { 8090 }
     $panelUrl = 'http://' + $Listen + ':' + $panelPort
-    $browsers = @(
-        ($env:ProgramFiles + '\Google\Chrome\Application\chrome.exe'),
-        (${env:ProgramFiles(x86)} + '\Google\Chrome\Application\chrome.exe'),
-        (${env:ProgramFiles(x86)} + '\Microsoft\Edge\Application\msedge.exe'),
-        ($env:ProgramFiles + '\Microsoft\Edge\Application\msedge.exe')
-    )
-    $browser = $browsers | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-    if ($browser) {
-        Start-Process -FilePath $browser -ArgumentList ('--app=' + $panelUrl)
+    # 窗口形态在 config.json 里（面板「设置 → 面板窗口」也能改）：
+    #   app     独立窗口：Edge / Chrome 的 --app，无地址栏、无标签页，像个桌面程序
+    #   browser 默认浏览器开标签页
+    #   none    不自动打开
+    # 具体开窗逻辑收在 scripts\panel-window.ps1，面板上的「打开窗口」按钮走同一份，
+    # 免得两处行为不一致。
+    $winMode = if ($Cfg.windowMode) { [string]$Cfg.windowMode } else { 'app' }
+    $winWidth = if ($Cfg.windowWidth) { [int]$Cfg.windowWidth } else { 1320 }
+    $winHeight = if ($Cfg.windowHeight) { [int]$Cfg.windowHeight } else { 880 }
+    $winScript = Join-Path $Root 'scripts\panel-window.ps1'
+    if (Test-Path -LiteralPath $winScript) {
+        $winPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        if (-not (Test-Path -LiteralPath $winPs)) { $winPs = 'powershell.exe' }
+        Start-Process -FilePath $winPs `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+                            '-File', $winScript, '-Url', $panelUrl, '-Mode', $winMode,
+                            '-Width', [string]$winWidth, '-Height', [string]$winHeight) `
+            -WindowStyle Hidden
     } else {
         Start-Process $panelUrl
     }
@@ -344,7 +360,7 @@ if (-not $NoBrowser) {
 # ------------------------------------------------------------
 try {
     $wdScript = Join-Path $Root 'scripts\watchdog.ps1'
-    if (Test-Path $wdScript) {
+    if (Test-Path -LiteralPath $wdScript) {
         $wdRunning = $false
         try {
             foreach ($name in @('powershell.exe', 'pwsh.exe')) {

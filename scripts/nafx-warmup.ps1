@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx 预热（warmup）
 #
 #  为什么需要：
@@ -53,7 +53,10 @@ function Write-WarmState($Obj) {
         $o = [ordered]@{}
         foreach ($k in $Obj.Keys) { $o[$k] = $Obj[$k] }
         $o['at'] = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
-        [IO.File]::WriteAllText($warmStatePath, ($o | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+        # 面板同时也在读这个文件，写 tmp 再换名，别让它读到半截 JSON
+        $tmpW = $warmStatePath + '.tmp'
+        [IO.File]::WriteAllText($tmpW, ($o | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmpW -Destination $warmStatePath -Force
     } catch { }
 }
 

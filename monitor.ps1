@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx 控制面板 + 任务调度
 #  设计要点：
 #   1. 单线程。用 HttpListener 的异步等待，每秒空转一次做调度，
@@ -46,7 +46,7 @@ $Cfg       = Get-Content $CfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
 # 自动化调度器（jobs.json）：面板读列表、手动跑一条；真正的 tick 在 watchdog 里
 $schedPath = Join-Path $Root 'scripts\scheduler.ps1'
-if (Test-Path $schedPath) { . $schedPath }
+if (Test-Path -LiteralPath $schedPath) { . $schedPath }
 
 # 读取允许整行 # 注释的 JSON（api-key.json 顶部有填写说明）。
 # 只去掉整行注释，不会碰字符串里的 #。
@@ -65,7 +65,7 @@ if ($script:CurMode -notin @('local', 'api')) { $script:CurMode = 'local' }
 $script:ApiHasKey = $false
 try {
     $kf = Join-Path $Root 'api-key.json'
-    if (Test-Path $kf) {
+    if (Test-Path -LiteralPath $kf) {
         $kj = Read-LooseJson $kf
         if (([string]$kj.apiKey).Trim()) { $script:ApiHasKey = $true }
     }
@@ -95,7 +95,7 @@ $UiLogDir  = Join-Path $Root 'agent\logs'
 #  写日志绝不能抛异常：日志写失败把面板搞挂了最蠢。整段套 try/catch。
 # ------------------------------------------------------------
 $script:PanelLogDir = Join-Path $Root 'logs\panel'
-if (-not (Test-Path $script:PanelLogDir)) {
+if (-not (Test-Path -LiteralPath $script:PanelLogDir)) {
     try { New-Item -ItemType Directory -Force -Path $script:PanelLogDir | Out-Null } catch { }
 }
 # 每个请求都记 DEBUG 太吵（轮询接口每秒好几条），默认关。
@@ -111,6 +111,7 @@ function Write-PanelLog {
     param([string]$Text, [string]$Level = 'INFO')
     if ([string]::IsNullOrWhiteSpace($Text)) { return }
     try {
+        Invoke-LogRotate $script:PanelLogFile
         $line = '[' + (Get-Date -Format 'MM-dd HH:mm:ss') + '] [' + $Level + '] ' + $Text
         # AppendAllText + 无 BOM：Add-Content -Encoding UTF8 第一次会写 BOM，
         # 后面不写，混在一起就是一行乱码（这个坑踩过）。
@@ -121,9 +122,44 @@ function Write-PanelLog {
 function Write-ReqLog {
     param([string]$Path, [string]$Method, [int]$Ms = 0, [string]$Note = '')
     try {
+        Invoke-LogRotate $script:ReqLogFile
         $line = (Get-Date -Format 'MM-dd HH:mm:ss') + '  ' + $Method.PadRight(4) + '  ' +
                 $Path.PadRight(26) + '  ' + $ms.ToString().PadLeft(5) + 'ms  ' + $Note
         [IO.File]::AppendAllText($script:ReqLogFile, $line + "`r`n", (New-Object Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+# 日志轮转：单个文件超过 5 MB 就改名为 .1（只留一份旧档）。
+# 原来 requests.log 一路涨到 36 MB，从没轮转过。每 60 秒最多检查一次，
+# 避免每条请求都去 stat 一次磁盘。
+function Invoke-LogRotate {
+    param([string]$Path)
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+        if (-not $script:LogRotateAt) { $script:LogRotateAt = @{} }
+        $last = [datetime]::MinValue
+        if ($script:LogRotateAt.ContainsKey($Path)) { $last = $script:LogRotateAt[$Path] }
+        if (((Get-Date) - $last).TotalSeconds -lt 60) { return }
+        $script:LogRotateAt[$Path] = Get-Date
+        $fi = Get-Item -LiteralPath $Path -ErrorAction Stop
+        if ($fi.Length -gt 5MB) {
+            $bak = $Path + '.1'
+            if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }
+            Move-Item -LiteralPath $Path -Destination $bak -Force
+        }
+    } catch { }
+}
+
+function Save-JsonFileAtomic {
+    # 面板每 1 秒轮询一次 state 文件；原来直接 Set-Content 有两个毛病：
+    #   ①先截断再写，轮询正好撞上会读到空文件/半截 JSON；
+    #   ②PowerShell 5 的 -Encoding UTF8 会带 BOM，有些解析器不认。
+    # 统一写 .tmp 再覆盖，无 BOM。
+    param([string]$Path, $Obj, [int]$Depth = 6)
+    try {
+        $tmp = $Path + '.tmp'
+        [IO.File]::WriteAllText($tmp, ($Obj | ConvertTo-Json -Depth $Depth), (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
     } catch { }
 }
 
@@ -254,7 +290,7 @@ $WorkerCount = [int]$Cfg.parallel
 if ($WorkerCount -lt 1) { $WorkerCount = 1 }
 if ($WorkerCount -gt 4) { $WorkerCount = 4 }
 
-if (-not (Test-Path $HtmlPath)) { Write-Host "找不到面板页面：$HtmlPath" -ForegroundColor Red; exit 1 }
+if (-not (Test-Path -LiteralPath $HtmlPath)) { Write-Host "找不到面板页面：$HtmlPath" -ForegroundColor Red; exit 1 }
 
 # ---------------- 小工具 ----------------
 
@@ -280,7 +316,15 @@ function J([string]$s) {
 }
 
 function Get-HtmlBytes {
-    try { return ,([IO.File]::ReadAllBytes($HtmlPath)) } catch { return ,([byte[]]@()) }
+    # 首页 dashboard.html 有 450KB，每个 / 请求都重新读盘太浪费；
+    # 按文件修改时间缓存一份，改了页面文件会自动失效重读。
+    try {
+        $mtime = [IO.File]::GetLastWriteTimeUtc($HtmlPath)
+        if ($script:HtmlCache -and $script:HtmlCache.Mtime -eq $mtime) { return ,$script:HtmlCache.Bytes }
+        $bytes = [IO.File]::ReadAllBytes($HtmlPath)
+        $script:HtmlCache = @{ Mtime = $mtime; Bytes = $bytes }
+        return ,$bytes
+    } catch { return ,([byte[]]@()) }
 }
 
 function Send-Bytes {
@@ -289,6 +333,10 @@ function Send-Bytes {
         $Response.StatusCode = $Code
         $Response.ContentType = $ContentType
         $Response.Headers.Add('Cache-Control', 'no-store')
+        # 基础安全响应头：不许浏览器猜 MIME、不许别的站点用 iframe 套面板、不外泄 Referer
+        try { $Response.Headers.Add('X-Content-Type-Options', 'nosniff') } catch { }
+        try { $Response.Headers.Add('Referrer-Policy', 'no-referrer') } catch { }
+        try { $Response.Headers.Add('X-Frame-Options', 'SAMEORIGIN') } catch { }
         $Response.ContentLength64 = $Bytes.Length
         $Response.OutputStream.Write($Bytes, 0, $Bytes.Length)
     } catch { }
@@ -315,29 +363,56 @@ function Send-Text {
 }
 
 function Read-Body {
-    param($Request)
+    # 请求体最多读 2MB：面板是单线程的，一个超大 body 会把内存和主线程一起拖住。
+    param($Request, [int]$MaxChars = 2097152)
+    $reader = $null
     try {
         $reader = New-Object System.IO.StreamReader($Request.InputStream, [Text.Encoding]::UTF8)
-        $text = $reader.ReadToEnd()
-        $reader.Close()
-        return $text
+        $buf = New-Object char[] 8192
+        $sb = New-Object System.Text.StringBuilder
+        while ($sb.Length -lt $MaxChars) {
+            $n = $reader.Read($buf, 0, [Math]::Min($buf.Length, $MaxChars - $sb.Length))
+            if ($n -le 0) { break }
+            [void]$sb.Append($buf, 0, $n)
+        }
+        return $sb.ToString()
     } catch { return '' }
+    finally { if ($reader) { try { $reader.Close() } catch { } } }
 }
 
 function Read-JsonFile([string]$path) {
-    if (-not (Test-Path $path)) { return $null }
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
     try {
-        $raw = Get-Content $path -Raw -Encoding UTF8
+        $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8
         if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
         return ($raw | ConvertFrom-Json)
-    } catch { return $null }
+    } catch {
+        # 读坏了不要静默当成「没有文件」：记一条，方便查是哪个 JSON 坏了
+        try { Write-PanelLog ("读 JSON 失败：" + $path + "（" + $_.Exception.Message + "）") 'WARN' } catch { }
+        return $null
+    }
 }
 
 # ---------------- 队列 ----------------
 
+function Save-PanelConfig {
+    # 统一落盘 config.json：旧版备份 .bak + 临时文件原子替换。
+    # 面板被强杀/断电时不会留下半截 JSON；写坏了还能从 .bak 找回来。
+    param($Config)
+    try {
+        if (Test-Path -LiteralPath $CfgPath) { Copy-Item -LiteralPath $CfgPath -Destination ($CfgPath + '.bak') -Force -ErrorAction SilentlyContinue }
+    } catch { }
+    $cfgTmp = $CfgPath + '.tmp'
+    [IO.File]::WriteAllText($cfgTmp, ($Config | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+    if (Test-Path -LiteralPath $CfgPath) {
+        try { [IO.File]::Replace($cfgTmp, $CfgPath, $null) }
+        catch { Copy-Item -LiteralPath $cfgTmp -Destination $CfgPath -Force; Remove-Item -LiteralPath $cfgTmp -Force -ErrorAction SilentlyContinue }
+    } else { [IO.File]::Move($cfgTmp, $CfgPath) }
+}
+
 function Get-Queue {
     $res = New-Object System.Collections.ArrayList
-    if (-not (Test-Path $QueueFile)) { return ,$res }
+    if (-not (Test-Path -LiteralPath $QueueFile)) { return ,$res }
     try {
         $raw = Get-Content $QueueFile -Raw -Encoding UTF8
         if ([string]::IsNullOrWhiteSpace($raw)) { return ,$res }
@@ -347,7 +422,14 @@ function Get-Queue {
             if (-not ($x.PSObject.Properties.Name -contains 'id')) { continue }
             [void]$res.Add($x)
         }
-    } catch { }
+    } catch {
+        # 队列文件读坏了：先留证据再返回空队列，别让下一次 Save-Queue 把旧内容直接覆盖没
+        try {
+            $bad = $QueueFile + '.corrupt-' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+            Copy-Item -LiteralPath $QueueFile -Destination $bad -Force -ErrorAction SilentlyContinue
+            Write-PanelLog ("queue.json 解析失败，已另存为 " + (Split-Path -Leaf $bad)) 'WARN'
+        } catch { }
+    }
     return ,$res
 }
 
@@ -387,7 +469,13 @@ function Save-Queue {
         [void]$sb.Append(($o | ConvertTo-Json -Depth 6 -Compress))
     }
     [void]$sb.Append(']')
-    [IO.File]::WriteAllText($QueueFile, $sb.ToString(), (New-Object Text.UTF8Encoding($false)))
+    # 原子写：先写 queue.json.tmp 再替换，面板中途被杀也不会留下半截 JSON（整条队列会丢）
+    $qTmp = $QueueFile + '.tmp'
+    [IO.File]::WriteAllText($qTmp, $sb.ToString(), (New-Object Text.UTF8Encoding($false)))
+    if (Test-Path -LiteralPath $QueueFile) {
+        try { [IO.File]::Replace($qTmp, $QueueFile, $null) }
+        catch { Copy-Item -LiteralPath $qTmp -Destination $QueueFile -Force; Remove-Item -LiteralPath $qTmp -Force -ErrorAction SilentlyContinue }
+    } else { [IO.File]::Move($qTmp, $QueueFile) }
 }
 
 function Add-QueueItem {
@@ -463,7 +551,7 @@ function Continue-QueueItem {
 
     # ---- ① 模型自己拆的片 ----
     $splitFile = Join-Path $Root ('agent\logs\split-' + [string]$Item.id + '.json')
-    if (Test-Path $splitFile) {
+    if (Test-Path -LiteralPath $splitFile) {
         $parts = $null
         # 注意：PowerShell 5.1 里 `@(字符串 | ConvertFrom-Json)` 遇到顶层 JSON 数组
         # 会把整个数组当成「一个元素」（Count=1），三片会被压成一片、任务文本还粘在一起。
@@ -526,10 +614,19 @@ function Invoke-Dispatch {
 
             $items = Get-Queue
             $doneItem = $null
+            $finalStatus = 'done'
+            # 进程被杀/崩溃不能记成 done：exit code 非 0，或 state 还停在 running
+            # 又没答案，都按 failed 处理，后面 Continue-QueueItem 才会自动续跑。
+            $crashed = $false
+            try { if ($proc.HasExited -and $proc.ExitCode -ne 0) { $crashed = $true } } catch { }
             foreach ($it in $items) {
                 if ($it.status -eq 'running' -and [string]$it.slot -eq [string]$slot) {
                     $finalStatus = 'done'
-                    if ($st -and [string]$st.status -in @('failed','error','maxsteps','timeout')) { $finalStatus = 'failed' }
+                    if (-not $st -or $crashed -or
+                        ($st -and [string]$st.status -eq 'running' -and [string]$ans -eq '') -or
+                        ($st -and [string]$st.status -in @('failed','error','maxsteps','timeout'))) {
+                        $finalStatus = 'failed'
+                    }
                     $it.status = $finalStatus
                     $it.doneAt = (Get-Date -Format 'MM-dd HH:mm:ss')
                     $it.result = $ans
@@ -545,8 +642,8 @@ function Invoke-Dispatch {
 
             # 这个槽位收工，顺手把它的 state 标成结束，别让面板一直显示 running
             if ($st -and [string]$st.status -eq 'running') {
-                $st.status = 'done'
-                $st | ConvertTo-Json -Depth 8 | Set-Content $slotState -Encoding UTF8
+                $st.status = $(if ($finalStatus -eq 'failed') { 'failed' } else { 'done' })
+                Save-JsonFileAtomic $slotState $st -Depth 8
             }
         }
     }
@@ -583,7 +680,7 @@ function Invoke-Dispatch {
         #   NAFX_NOSPLIT  这条是「一片」，不许再拆；agent 会带上 plan.md / progress.md 接着做
         # 每次跑之前清掉旧清单，免得把上一条任务的片当成本条的。
         $splitPath = Join-Path $Root ('agent\logs\split-' + [string]$next.id + '.json')
-        try { if (Test-Path $splitPath) { Remove-Item -LiteralPath $splitPath -Force } } catch { }
+        try { if (Test-Path -LiteralPath $splitPath) { Remove-Item -LiteralPath $splitPath -Force } } catch { }
         $env:NAFX_SPLIT = $splitPath
         $isSlice = $false
         if ($next.PSObject.Properties.Name -contains 'nosplit' -and $next.nosplit) { $isSlice = $true }
@@ -640,7 +737,7 @@ function Get-UsageTotals {
         apiInTok = 0; apiOutTok = 0; apiCacheTok = 0; cost = 0.0; currency = '¥'
     }
     try {
-        if (Test-Path $UsageFile) {
+        if (Test-Path -LiteralPath $UsageFile) {
             $o = [IO.File]::ReadAllText($UsageFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
             foreach ($k in @($u.Keys)) { if ($null -ne $o.$k) { $u[$k] = $o.$k } }
         }
@@ -655,7 +752,7 @@ function Get-WarmupState {
     }
     try {
         $p = Join-Path $Root 'logs\warmup-state.json'
-        if (Test-Path $p) {
+        if (Test-Path -LiteralPath $p) {
             $o = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8) | ConvertFrom-Json
             foreach ($k in @($d.Keys)) { if ($null -ne $o.$k) { $d[$k] = $o.$k } }
             # 只在「刚启动的那几分钟」认这个 running：进程被杀掉时文件会停在 running，
@@ -713,7 +810,7 @@ function Build-MergedState {
         # 这里：心跳文件比 state 新，就用它的 elapsed / phase 覆盖。
         if ($st) {
             $hbFile = $sf -replace '\.json$', '.hb.json'
-            if (Test-Path $hbFile) {
+            if (Test-Path -LiteralPath $hbFile) {
                 try {
                     $stTime = (Get-Item $sf).LastWriteTime
                     $hbTime = (Get-Item $hbFile).LastWriteTime
@@ -763,14 +860,14 @@ function Build-MergedState {
         $staleSec = 9999
         try {
             $sf0 = Get-SlotStateFile ([int]$main.slot)
-            if (Test-Path $sf0) {
+            if (Test-Path -LiteralPath $sf0) {
                 $staleSec = ((Get-Date) - (Get-Item $sf0).LastWriteTime).TotalSeconds
                 # 心跳文件（agent 里的 Runspace 每秒写一次）比 state.json 更新得勤。
                 # 模型在想的时候可能几十秒不写 state.json，但心跳一直在动 ——
                 # 只看 state.json 会把「正在思考」误判成「进程没了」，
                 # 进而去查 CIM（几秒一次），把面板拖死。取两者较新的那个。
                 $hb0 = $sf0 -replace '\.json$', '.hb.json'
-                if (Test-Path $hb0) {
+                if (Test-Path -LiteralPath $hb0) {
                     $hbAge = ((Get-Date) - (Get-Item $hb0).LastWriteTime).TotalSeconds
                     if ($hbAge -lt $staleSec) { $staleSec = $hbAge }
                 }
@@ -810,7 +907,7 @@ function Build-MergedState {
                 $main.phase = if ($hasAns) { '完成' } else { '运行已停止（心跳中断）' }
                 try {
                     $healFile = Get-SlotStateFile $slotKey
-                    $main | ConvertTo-Json -Depth 10 | Set-Content $healFile -Encoding UTF8
+                    Save-JsonFileAtomic $healFile $main -Depth 10
                 } catch { }
                 $script:ElWatch[$slotKey] = @{ v = 0.0; at = (Get-Date) }
                 try { Write-PanelLog ('state 心跳冻结 ' + $frozenSec + 's，已自愈为 ' + $main.status) 'WARN' } catch { }
@@ -951,13 +1048,13 @@ function Get-SystemContext {
     $toolsPath  = Join-Path $Root 'agent\tools-schema.json'
     $promptLen = 0; $promptChars = 0; $toolCount = 0; $toolLen = 0; $toolChars = 0
     try {
-        if (Test-Path $promptPath) {
+        if (Test-Path -LiteralPath $promptPath) {
             $promptLen = (Get-Item $promptPath).Length
             $promptChars = (Get-Content $promptPath -Raw -Encoding UTF8).Length
         }
     } catch { }
     try {
-        if (Test-Path $toolsPath) {
+        if (Test-Path -LiteralPath $toolsPath) {
             $toolLen = (Get-Item $toolsPath).Length
             $toolRaw = Get-Content $toolsPath -Raw -Encoding UTF8
             $toolChars = $toolRaw.Length
@@ -966,12 +1063,19 @@ function Get-SystemContext {
         }
     } catch { }
 
+    # api 模式下本地 llama 根本不是当前模型，再去 /slots、/props 探测只会
+    # 白白拖慢单线程面板（实测 /api/system 平均 1.8 秒、最大 4.2 秒）。
     $slots = 0
-    try { $slots = @((Invoke-WebRequest ($script:ModelUrl + '/slots') -UseBasicParsing -TimeoutSec 3).Content | ConvertFrom-Json).Count } catch { }
-
     $ctxReal = 0
-    try { if (Test-ModelUp) { $ctxReal = [int](Get-RealContext) } } catch { }
-    $ctxShow = $(if ($ctxReal -gt 0) { $ctxReal } else { [int]$Cfg.context })
+    if ($script:CurMode -ne 'api') {
+        try { $slots = @((Invoke-WebRequest ($script:ModelUrl + '/slots') -UseBasicParsing -TimeoutSec 3).Content | ConvertFrom-Json).Count } catch { }
+        try { if (Test-ModelUp) { $ctxReal = [int](Get-RealContext) } } catch { }
+    }
+    if ($script:CurMode -eq 'api') {
+        $ctxShow = $(if ([int]$Cfg.apiContext -gt 0) { [int]$Cfg.apiContext } else { [int]$Cfg.context })
+    } else {
+        $ctxShow = $(if ($ctxReal -gt 0) { $ctxReal } else { [int]$Cfg.context })
+    }
 
     return [pscustomobject]@{
         # ---- 模型来源 ----
@@ -1015,6 +1119,20 @@ try {
     $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
     $wp = New-Object Security.Principal.WindowsPrincipal($wi)
     $script:IsAdminNow = $wp.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+} catch { }
+
+# 面板接口的来源白名单：只放行本机页面（127.0.0.1 / localhost / 本机网卡地址）。
+# 浏览器从别的网站往 127.0.0.1 发 POST 一定会带 Origin，这里据此挡住跨站请求（CSRF）；
+# curl / 调度器这类不带 Origin 的本机客户端照常放行。
+$script:AllowedOriginHosts = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+foreach ($h0 in @('localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)) {
+    if ($h0) { [void]$script:AllowedOriginHosts.Add([string]$h0) }
+}
+try {
+    [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+        Where-Object { $_.OperationalStatus -eq [System.Net.NetworkInformation.OperationalStatus]::Up } |
+        ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+        ForEach-Object { if ($_.Address) { [void]$script:AllowedOriginHosts.Add($_.Address.IPAddressToString) } }
 } catch { }
 
 
@@ -1074,13 +1192,29 @@ while ($listener.IsListening) {
             $resp = $ctx.Response
             $method = $ctx.Request.HttpMethod
 
+            # /api/* 来源校验（CSRF 防线）：只接受本机页面或无 Origin 的本机客户端。
+            if ($path -like '/api/*') {
+                $origin0 = [string]$ctx.Request.Headers['Origin']
+                if (-not [string]::IsNullOrWhiteSpace($origin0)) {
+                    $originHost0 = ''
+                    try { $originHost0 = ([Uri]$origin0).Host } catch { }
+                    if ([string]::IsNullOrWhiteSpace($originHost0) -or -not $script:AllowedOriginHosts.Contains($originHost0)) {
+                        Send-Text -Response $resp -Text '{"ok":false,"msg":"来源不被允许（只接受本机页面）"}' -Code 403
+                        continue
+                    }
+                }
+            }
+
             # 请求计时。$script:ReqSw 由 Send-Text 消费，
             # 只有「值得留痕」的请求才写进 requests.log ——
             # 轮询接口（state/session/stream/queue）每秒好几次，记了只会撑大文件。
             $script:ReqSw = [Diagnostics.Stopwatch]::StartNew()
             $script:ReqPath = [string]$path
             $script:ReqMethod = [string]$method
-            $script:LogThisReq = ($path -like '/api/*') -and ($path -notin @('/api/state', '/api/session', '/api/stream', '/api/queue', '/api/history'))
+            # 只记写操作（POST 等）和出错响应（Send-Text 里按 Code>=400 另记）。
+            # 以前所有 /api/* 都记，/api/system、/api/files、/api/ask 这类轮询 GET
+            # 把 requests.log 撑到了 36 MB，和这里注释写的目的正好相反。
+            $script:LogThisReq = ($method -ne 'GET') -and ($path -like '/api/*')
             if ($script:PanelVerbose) { Write-PanelLog ("→ " + $method + " " + $path) 'DEBUG' }
 
             switch ($path) {
@@ -1094,7 +1228,7 @@ while ($listener.IsListening) {
                     # 8 GB 内存下再起一个 PowerShell 经常申请不到内存（实测 8070 起不来）。
                     # 这里直接吐 mod-editor.html，它要的 /api/config /tools /mods 面板都有。
                     $edPath = Join-Path $Root 'mod-editor.html'
-                    if (Test-Path $edPath) {
+                    if (Test-Path -LiteralPath $edPath) {
                         Send-Bytes -Response $resp -Bytes ([IO.File]::ReadAllBytes($edPath)) -ContentType 'text/html; charset=utf-8'
                     } else {
                         Send-Text -Response $resp -Text '{"ok":false,"msg":"找不到 mod-editor.html"}'
@@ -1128,7 +1262,7 @@ while ($listener.IsListening) {
                         if ($runs.Count -gt 0) { $lf = $runs[0].FullName }
                     }
                     $out = New-Object System.Collections.ArrayList
-                    if (Test-Path $lf) {
+                    if (Test-Path -LiteralPath $lf) {
                         try {
                             $all2 = @(Get-Content $lf -Encoding UTF8 | Where-Object { $_.Trim() })
                             $take2 = @($all2 | Select-Object -Last $tail)
@@ -1144,7 +1278,8 @@ while ($listener.IsListening) {
                     # 但能保证它不再把后面排队的 /api/state 一起按在地上。
                     $sysAt = $script:SysCtxAt
                     $sysJson = $script:SysCtxJson
-                    if (-not $sysJson -or -not $sysAt -or ((Get-Date) - $sysAt).TotalSeconds -ge 2) {
+                    # TTL 15 秒：这个接口历史上最慢 4 秒，2 秒缓存等于每次都现算。
+                    if (-not $sysJson -or -not $sysAt -or ((Get-Date) - $sysAt).TotalSeconds -ge 15) {
                         $sysJson = (Get-SystemContext) | ConvertTo-Json -Depth 5 -Compress
                         $script:SysCtxJson = $sysJson
                         $script:SysCtxAt = Get-Date
@@ -1179,6 +1314,12 @@ while ($listener.IsListening) {
 
                 '/api/run' {
                     if ($method -ne 'POST') { Send-Text -Response $resp -Text '{"ok":false,"msg":"只接受 POST"}' -Code 405; break }
+                    # 投任务必须带 JSON 头：跨站的表单/纯文本简单请求带不上这个头，
+                    # 和上面的 Origin 校验一起挡 CSRF。
+                    if ([string]$ctx.Request.ContentType -notmatch '(?i)application/json') {
+                        Send-Text -Response $resp -Text '{"ok":false,"msg":"Content-Type 必须是 application/json"}' -Code 415
+                        break
+                    }
                     $task = ''; $prio = 5; $runMode = 'normal'; $runReason = 2
                     try {
                         $b = Read-Body $ctx.Request | ConvertFrom-Json
@@ -1199,6 +1340,11 @@ while ($listener.IsListening) {
                 '/api/answer' {
                     # 面板把用户对 say 问题的回答写进来，agent 那边在轮询这个文件
                     if ($method -ne 'POST') { Send-Text -Response $resp -Text '{"ok":false}' -Code 405; break }
+                    # 和 /api/run 一样必须带 JSON 头：挡住跨站的表单/纯文本简单请求（CSRF）
+                    if ([string]$ctx.Request.ContentType -notmatch '(?i)application/json') {
+                        Send-Text -Response $resp -Text '{"ok":false,"msg":"Content-Type 必须是 application/json"}' -Code 415
+                        break
+                    }
                     try {
                         $b = Read-Body $ctx.Request | ConvertFrom-Json
                     } catch { Send-Text -Response $resp -Text '{"ok":false,"msg":"请求格式不对"}' -Code 400; break }
@@ -1218,7 +1364,10 @@ while ($listener.IsListening) {
                     }
                     $ansPath = Join-Path $Root 'agent\answer.json'
                     try {
-                        [IO.File]::WriteAllText($ansPath, ($payload | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+                        # 原子写：agent 每 400ms 轮询这个文件，写成半截时它会解析失败再白等一轮
+                        $ansTmp = $ansPath + '.tmp'
+                        [IO.File]::WriteAllText($ansTmp, ($payload | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+                        Move-Item -LiteralPath $ansTmp -Destination $ansPath -Force
                         Send-Text -Response $resp -Text '{"ok":true}'
                     } catch {
                         Send-Text -Response $resp -Text ('{"ok":false,"msg":' + (J $_.Exception.Message) + '}') -Code 500
@@ -1230,7 +1379,7 @@ while ($listener.IsListening) {
                     # 必须检查 deadline：ask.json 没人删的话，前端会永远显示
                     # 「等你回答」那个框，用户就以为界面卡死了。
                     $askPath = Join-Path $Root 'agent\ask.json'
-                    if (Test-Path $askPath) {
+                    if (Test-Path -LiteralPath $askPath) {
                         try {
                             $raw = [IO.File]::ReadAllText($askPath, [Text.Encoding]::UTF8)
                             $aj = $raw | ConvertFrom-Json
@@ -1264,7 +1413,7 @@ while ($listener.IsListening) {
                     # 强停时也把提问文件清掉，否则前端会一直显示"等你回答"
                     foreach ($f2 in @('ask.json', 'answer.json')) {
                         $fp = Join-Path $Root ('agent\' + $f2)
-                        if (Test-Path $fp) { Remove-Item $fp -Force -ErrorAction SilentlyContinue }
+                        if (Test-Path -LiteralPath $fp) { Remove-Item $fp -Force -ErrorAction SilentlyContinue }
                     }
                     $items = Get-Queue
                     foreach ($it in $items) {
@@ -1281,7 +1430,7 @@ while ($listener.IsListening) {
                     # 用户看到的是一段冻结的文字和一个不动的光标，很像还活着。
                     try {
                         $stf = Join-Path $Root 'agent\stream.jsonl'
-                        if (Test-Path $stf) { [IO.File]::WriteAllText($stf, '', (New-Object Text.UTF8Encoding($false))) }
+                        if (Test-Path -LiteralPath $stf) { [IO.File]::WriteAllText($stf, '', (New-Object Text.UTF8Encoding($false))) }
                     } catch { }
                     # 关键：状态文件也要改，否则面板还显示"执行中"，看着像没停
                     for ($sl = 1; $sl -le $WorkerCount; $sl++) {
@@ -1330,6 +1479,11 @@ while ($listener.IsListening) {
                 '/api/admin' {
                     # 以管理员身份重启面板：弹一次 UAC，通过后新面板有管理员权限
                     if ($method -ne 'POST') { Send-Text -Response $resp -Text '{"ok":false}' -Code 405; break }
+                    # allowAdmin 是真开关：默认关，必须在面板「设置」里显式打开才允许提权。
+                    if (-not [bool]$script:Cfg.allowAdmin) {
+                        Send-Text -Response $resp -Text '{"ok":false,"msg":"管理员权限未开启。请先在面板「设置 → 权限」里打开 allowAdmin"}' -Code 403
+                        break
+                    }
                     $isAdmin = $false
                     try {
                         $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -1392,7 +1546,7 @@ while ($listener.IsListening) {
                     # 整个文件也只被读一遍，单次请求基本是零成本。
                     if ($null -eq $script:StItems) { $script:StItems = @(); $script:StMax = 0; $script:StPos = 0 }
                     $stSize = 0
-                    try { if (Test-Path $sf) { $stSize = [int64](Get-Item $sf -ErrorAction Stop).Length } } catch { }
+                    try { if (Test-Path -LiteralPath $sf) { $stSize = [int64](Get-Item $sf -ErrorAction Stop).Length } } catch { }
                     if ($stSize -lt [int64]$script:StPos) {
                         # 文件变短 = 新一轮把 stream 清空重写了，缓冲作废
                         $script:StPos = 0; $script:StItems = @(); $script:StMax = 0
@@ -1490,6 +1644,8 @@ while ($listener.IsListening) {
                                 topP               = @(0.1, 1.0)
                                 port               = @(1024, 65535)
                                 monitorPort        = @(1024, 65535)
+                                windowWidth        = @(800, 3840)
+                                windowHeight       = @(600, 2160)
                             }
                             $bad = @()
                             foreach ($pv in $newCfg.PSObject.Properties) {
@@ -1508,7 +1664,7 @@ while ($listener.IsListening) {
                                 Send-Text -Response $resp -Text ('{"ok":false,"msg":' + (J ($bad -join '；')) + '}') -Code 400
                                 break
                             }
-                            $intKeys = @('port','monitorPort','threads','context','maxTokens','maxSteps','parallel','runTimeoutSeconds','stepTimeoutSeconds','taskTimeoutSeconds','prio','maxOutputChars')
+                            $intKeys = @('port','monitorPort','threads','context','maxTokens','maxSteps','parallel','runTimeoutSeconds','stepTimeoutSeconds','taskTimeoutSeconds','prio','maxOutputChars','windowWidth','windowHeight')
                             foreach ($p in $newCfg.PSObject.Properties) {
                                 if ($p.Name -in $intKeys) { $cur | Add-Member -NotePropertyName $p.Name -NotePropertyValue ([int]$p.Value) -Force }
                                 elseif ($p.Name -eq 'temperature' -or $p.Name -eq 'topP') { $cur | Add-Member -NotePropertyName $p.Name -NotePropertyValue ([double]$p.Value) -Force }
@@ -1531,7 +1687,15 @@ while ($listener.IsListening) {
                                     break
                                 }
                             }
-                            [IO.File]::WriteAllText($CfgPath, ($cur | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+                            # 面板窗口形态同理：写错了启动时就退化成默认浏览器，看着像没生效
+                            if ($newCfg.PSObject.Properties.Name -contains 'windowMode') {
+                                $wm = ([string]$newCfg.windowMode).Trim().ToLower()
+                                if ($wm -notin @('app', 'browser', 'none')) {
+                                    Send-Text -Response $resp -Text ('{"ok":false,"msg":"windowMode 只能是 app / browser / none"}') -Code 400
+                                    break
+                                }
+                            }
+                            Save-PanelConfig $cur
                             $script:Cfg = $cur
                             # 端口/地址改了，健康检查地址也要立刻跟着换，
                             # 否则面板还会去探旧端口。
@@ -1565,7 +1729,7 @@ while ($listener.IsListening) {
                                 if ($Cfg.llamaCpuDir) { [string]$Cfg.llamaCpuDir } else { 'llama' }
                             }
                             $srv = Join-Path $Root ($dirName.Trim('\') + '\llama-server.exe')
-                            if (-not (Test-Path $srv)) {
+                            if (-not (Test-Path -LiteralPath $srv)) {
                                 Send-Text -Response $resp -Text ('{"ok":false,"msg":' + (J "没找到 $dirName\llama-server.exe。请先把 $mode 版编译文件放进 $dirName 文件夹再初始化。") + '}') -Code 400
                                 break
                             }
@@ -1589,7 +1753,7 @@ while ($listener.IsListening) {
                             } catch { }
                             $init[$mode] = "$backend|$(Get-Date -Format 'yyyy-MM-dd HH:mm')"
                             $cur | Add-Member -NotePropertyName 'llamaInited' -NotePropertyValue ([pscustomobject]$init) -Force
-                            [IO.File]::WriteAllText($CfgPath, ($cur | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+                            Save-PanelConfig $cur
                             $script:Cfg = $cur
                             $msg = if ($backend -eq $mode) { "初始化通过（检测到 $($mode.ToUpper()) 后端）" }
                                    else { "初始化完成，但检测到的后端是 $backend，和 $mode 不一致，谨慎切换" }
@@ -1608,7 +1772,7 @@ while ($listener.IsListening) {
 
                 '/api/history' {
                     $list = New-Object System.Collections.ArrayList
-                    if (Test-Path $HistFile) {
+                    if (Test-Path -LiteralPath $HistFile) {
                         try {
                             $all = @(Get-Content $HistFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
                             $take = @($all | Select-Object -Last 40)
@@ -1623,7 +1787,7 @@ while ($listener.IsListening) {
 
                 '/api/context' {
                     $list = New-Object System.Collections.ArrayList
-                    if (Test-Path $CtxFile) {
+                    if (Test-Path -LiteralPath $CtxFile) {
                         try {
                             $all = @(Get-Content $CtxFile -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
                             $take = @($all | Select-Object -Last 20)
@@ -1646,7 +1810,9 @@ while ($listener.IsListening) {
                     try { $target = [IO.Path]::GetFullPath($target) } catch { }
                     # 只允许打开工作区里面的路径
                     $wsNorm = [IO.Path]::GetFullPath($wsFull).TrimEnd('\')
-                    if (-not $target.StartsWith($wsNorm, [StringComparison]::OrdinalIgnoreCase)) {
+                    # 必须按目录边界比较：否则 workspace2 这种兄弟目录也能通过前缀检查。
+                    $wsNormSep = $wsNorm.TrimEnd('\') + '\'
+                    if (-not ($target -eq $wsNorm -or $target.StartsWith($wsNormSep, [StringComparison]::OrdinalIgnoreCase))) {
                         Send-Text -Response $resp -Text '{"ok":false,"msg":"只能打开工作区里的目录"}' -Code 400
                         break
                     }
@@ -1680,7 +1846,7 @@ while ($listener.IsListening) {
                     $nameToGroup = @{}
                     foreach ($gName in $groups.Keys) { foreach ($tn in $groups[$gName]) { $nameToGroup[$tn] = $gName } }
                     $list = New-Object System.Collections.ArrayList
-                    if (Test-Path $toolsPath) {
+                    if (Test-Path -LiteralPath $toolsPath) {
                         try {
                             $arr = Get-Content $toolsPath -Raw -Encoding UTF8 | ConvertFrom-Json
                             foreach ($tool in @($arr)) {
@@ -1735,7 +1901,7 @@ while ($listener.IsListening) {
                     # 不 execute 里面的脚本（那由 agent 在启动时做）。
                     $modDir2 = Join-Path $Root 'mod'
                     $modList = New-Object System.Collections.ArrayList
-                    if (Test-Path $modDir2) {
+                    if (Test-Path -LiteralPath $modDir2) {
                         foreach ($mf in @(Get-ChildItem $modDir2 -Filter '*.mod.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
                             try {
                                 $mj = Get-Content $mf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1850,7 +2016,7 @@ while ($listener.IsListening) {
                     $sessJson = $null
                     $sessKey = 'none'
                     try {
-                        if (Test-Path $sf) {
+                        if (Test-Path -LiteralPath $sf) {
                             $sfi = Get-Item $sf -ErrorAction Stop
                             $sessKey = '{0}/{1}' -f $sfi.Length, $sfi.LastWriteTimeUtc.Ticks
                         }
@@ -1858,7 +2024,7 @@ while ($listener.IsListening) {
                     } catch { }
                     if (-not $sessJson) {
                     $list = New-Object System.Collections.ArrayList
-                    if (Test-Path $sf) {
+                    if (Test-Path -LiteralPath $sf) {
                         $lines = @()
                         try {
                             # 允许别处同时写（agent 在追加），不自锁也不被别人锁
@@ -1936,7 +2102,7 @@ while ($listener.IsListening) {
                     # 状态文件也一并删掉，面板上的任务卡才会消失
                     for ($sl = 1; $sl -le $WorkerCount; $sl++) {
                         $sf2 = Get-SlotStateFile $sl
-                        try { if (Test-Path $sf2) { Remove-Item $sf2 -Force -ErrorAction SilentlyContinue } } catch { }
+                        try { if (Test-Path -LiteralPath $sf2) { Remove-Item $sf2 -Force -ErrorAction SilentlyContinue } } catch { }
                     }
                     Send-Text -Response $resp -Text ('{"ok":true,"killed":' + $killed + '}')
                 }
@@ -1958,6 +2124,36 @@ while ($listener.IsListening) {
                         if ($code -eq 503) { $loading = $true; $up = $true }
                     }
                     Send-Text -Response $resp -Text ('{"up":' + $(if($up){'true'}else{'false'}) + ',"loading":' + $(if($loading){'true'}else{'false'}) + '}')
+                }
+
+                # 手动开一个面板窗口（设置抽屉里的「打开窗口」按钮）。
+                # 只起一个进程就返回，不等它 —— 单线程 HttpListener 不能在这儿阻塞。
+                '/api/panel-window' {
+                    if ($method -ne 'POST') { Send-Text -Response $resp -Text '{"ok":false}' -Code 405; break }
+                    $pPort = 8090
+                    try { if ($Cfg.monitorPort) { $pPort = [int]$Cfg.monitorPort } } catch { }
+                    $pHost = if ($Cfg.host) { [string]$Cfg.host } else { '127.0.0.1' }
+                    $pUrl = 'http://' + $pHost + ':' + $pPort
+                    # 这是用户主动点的按钮，windowMode=none 在这里没意义，按 app 处理
+                    $pMode = if ($Cfg.windowMode) { ([string]$Cfg.windowMode).Trim().ToLower() } else { 'app' }
+                    if ($pMode -eq 'none') { $pMode = 'app' }
+                    $pW = if ($Cfg.windowWidth) { [int]$Cfg.windowWidth } else { 1320 }
+                    $pH = if ($Cfg.windowHeight) { [int]$Cfg.windowHeight } else { 880 }
+                    $pScript = Join-Path $Root 'scripts\panel-window.ps1'
+                    try {
+                        if (Test-Path -LiteralPath $pScript) {
+                            Start-Process -FilePath 'powershell.exe' `
+                                -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+                                                '-File', $pScript, '-Url', $pUrl, '-Mode', $pMode,
+                                                '-Width', [string]$pW, '-Height', [string]$pH) `
+                                -WindowStyle Hidden
+                        } else {
+                            Start-Process $pUrl
+                        }
+                        Send-Text -Response $resp -Text '{"ok":true,"msg":"已打开面板窗口"}'
+                    } catch {
+                        Send-Text -Response $resp -Text ('{"ok":false,"msg":' + (J $_.Exception.Message) + '}') -Code 500
+                    }
                 }
 
                 '/api/restart' {
@@ -1992,7 +2188,7 @@ while ($listener.IsListening) {
                 # 自主模式状态：面板读它显示「在跑吗 / 下次几点醒 / 做了几件」
                 '/api/autopilot' {
                     $af = Join-Path $Root 'agent\autopilot.json'
-                    if (Test-Path $af) {
+                    if (Test-Path -LiteralPath $af) {
                         try {
                             $raw = [IO.File]::ReadAllText($af, [Text.Encoding]::UTF8)
                             Send-Text -Response $resp -Text $raw.Trim()
@@ -2018,7 +2214,7 @@ while ($listener.IsListening) {
 
                     $af = Join-Path $Root 'agent\autopilot.json'
                     $already = $false
-                    if (Test-Path $af) {
+                    if (Test-Path -LiteralPath $af) {
                         try {
                             $cur = Get-Content $af -Raw -Encoding UTF8 | ConvertFrom-Json
                             if ($cur.running -eq $true) { $already = $true }
@@ -2051,7 +2247,10 @@ while ($listener.IsListening) {
                     } catch { }
                     $af = Join-Path $Root 'agent\autopilot.json'
                     try {
-                        [IO.File]::WriteAllText($af, '{"running":false,"stopped":"' + (Get-Date -Format 'HH:mm:ss') + '"}', (New-Object Text.UTF8Encoding($false)))
+                        # 写 tmp 再换名：面板 350ms 轮询一次，别让它读到半截
+                        $afTmp = $af + '.tmp'
+                        [IO.File]::WriteAllText($afTmp, '{"running":false,"stopped":"' + (Get-Date -Format 'HH:mm:ss') + '"}', (New-Object Text.UTF8Encoding($false)))
+                        Move-Item -LiteralPath $afTmp -Destination $af -Force
                     } catch { }
                     Send-Text -Response $resp -Text ('{"ok":true,"stopped":' + $n + '}')
                 }
@@ -2069,7 +2268,7 @@ while ($listener.IsListening) {
                     }
                     try {
                         $launcher = Join-Path $Root 'launcher.ps1'
-                        if (-not (Test-Path $launcher)) {
+                        if (-not (Test-Path -LiteralPath $launcher)) {
                             Send-Text -Response $resp -Text '{"ok":false,"msg":"找不到 launcher.ps1"}' -Code 500
                             break
                         }
@@ -2117,6 +2316,8 @@ while ($listener.IsListening) {
         # 原来的写法只关流 + 睡 200ms 就继续循环 ——
         # 下一轮 WaitOne 立刻返回、EndGetContext 又抛，转成死循环，
         # 表现就是"面板突然没反应了"，浏览器一直转圈。
+        # 尽量给浏览器一个正经的 500 JSON，而不是直接掐断连接（前端只能干转圈）
+        try { Send-Text -Response $ctx.Response -Text '{"ok":false,"msg":"服务器内部错误，看 logs\\panel.log"}' -Code 500 } catch { }
         try { [void]$ctx.Response.OutputStream.Close() } catch { }
         try {
             if (-not $listener.IsListening) { break }

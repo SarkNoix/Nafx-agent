@@ -830,6 +830,19 @@ mod/brief-mode.mod.json   极简模式：回答一句话，200 token 封顶
 **但把提示词砍掉一半、给工具描述加上「什么时候别用」，任务快了 40%+。**
 ---
 
+## 自检与回归（改完代码跑一遍）
+
+改完 agent / 面板 / 脚本，按这两步自检，比等运行时报错快得多：
+
+```powershell
+pwsh -NoProfile -File scripts\syntax-check.ps1   # 只解析不执行：所有核心 .ps1 的语法体检
+pwsh -NoProfile -File scripts\tools-smoke.ps1    # 真调用每个工具 + 断言结果
+```
+
+- `syntax-check.ps1`：列出有语法错误的文件和行号，有错退出码为 1。
+- `tools-smoke.ps1`：在 `outputs\_smoke_*` 临时工作区里真跑工具；最后一行是 `PASS` 才算过，失败会列出断言并以 `FAIL` 退出。通过后会自动清理临时目录，加 `-Keep` 可保留。
+- 每轮优化记录在 `docs\优化记录_20261215.md`。
+
 ## 已知的限制
 
 说实话：
