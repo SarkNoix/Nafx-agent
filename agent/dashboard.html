@@ -1767,13 +1767,6 @@ button:disabled{opacity:.42;cursor:not-allowed;transform:none!important}
 /* ---------- 会话区 ---------- */
 .bubble{border-radius:var(--radius-lg)}
 .thread{padding:20px 24px 12px}
-/* 主问答区底部预加载空间（2026-11-26）
-   滑到最底时还能再往下拖一段，不会"嘭"地顶死在最后一条消息上。
-   用 ::after 而不是真实 DOM：thread.innerHTML 每次重渲染都会整体覆盖
-   （见 thread.innerHTML = html 那一行），加进去的节点会被冲掉；
-   伪元素跟着 .thread 走，不受影响，也不占内容高度以外的布局。
-   高度取 180px ≈ 一条消息的高度，够滑、又不至于滑出一整屏空白。 */
-.thread::after{content:'';display:block;height:180px;flex:0 0 auto}
 
 /* 空状态淡入 */
 .empty{animation:emptyIn .45s cubic-bezier(.4,0,.2,1)}
@@ -5188,63 +5181,21 @@ document.addEventListener('click', function(e){
     if (t.classList && t.classList.contains('step-act')) {
       var stp = t.closest('.step');
       if (stp){
-        /* 展开用真实高度动画：下面的内容被平滑推下去，
-           不掺透明度（不要渐变），弹簧缓动出果冻感。
-           收起反向播放完再藏，否则收起会突兀地跳一下。 */
-        var spring = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
-        var dur = 340;
+        // 纯 class 切换，不再做高度动画：长思考块量高度 + 逐帧重排会卡，
+        // 动画没跑完时再点还会卡在「收了一半又弹回去」。瞬时开合最稳。
         var sn = stp.getAttribute('data-sn') || '';
         if (!window.__stepClosed) window.__stepClosed = {};
+        if (!window.__stepOpen) window.__stepOpen = {};
         if (stp.classList.contains('open')){
           // 记下「这一步是用户亲手收起的」：重建时保持收起，
           // 素/墨主题里那条 .think-block.live 强制显示也要让路（见 CSS .ucollapsed）。
-          if (sn) window.__stepClosed[sn] = true;
+          if (sn) { window.__stepClosed[sn] = true; window.__stepOpen[sn] = false; }
           stp.classList.add('ucollapsed');
-          var closing = stp.querySelectorAll('.think-block, .step-obs-wrap');
-          var canAnim = closing.length > 0;
-          for (var ci=0; ci<closing.length; ci++){ if (!closing[ci].animate) canAnim = false; }
-          if (!canAnim){ stp.classList.remove('open'); }
-          else {
-            var left = closing.length;
-            for (var cj=0; cj<closing.length; cj++){
-              var cp = closing[cj];
-              var ccs = getComputedStyle(cp);
-              var ch = cp.scrollHeight;
-              cp.style.overflow = 'hidden';
-              var ca = cp.animate(
-                [{height:ch+'px', marginTop:ccs.marginTop, marginBottom:ccs.marginBottom},
-                 {height:'0px', marginTop:'0px', marginBottom:'0px'}],
-                {duration:dur, easing:spring});
-              (function(el){
-                ca.onfinish = function(){
-                  el.style.overflow = '';
-                  if (--left === 0) stp.classList.remove('open');
-                };
-                ca.oncancel = function(){ el.style.overflow = ''; };
-              })(cp);
-            }
-          }
+          stp.classList.remove('open');
         } else {
-          if (sn) delete window.__stepClosed[sn];
+          if (sn) { delete window.__stepClosed[sn]; window.__stepOpen[sn] = true; }
           stp.classList.remove('ucollapsed');
           stp.classList.add('open');
-          if (stp.animate){
-            var parts = stp.querySelectorAll('.think-block, .step-obs-wrap');
-            for (var pi=0; pi<parts.length; pi++){
-              var pp = parts[pi];
-              var pcs = getComputedStyle(pp);
-              var ph = pp.scrollHeight;
-              pp.style.overflow = 'hidden';
-              var pa = pp.animate(
-                [{height:'0px', marginTop:'0px', marginBottom:'0px'},
-                 {height:ph+'px', marginTop:pcs.marginTop, marginBottom:pcs.marginBottom}],
-                {duration:dur, easing:spring});
-              (function(el, anim){
-                anim.onfinish = function(){ el.style.overflow = ''; };
-                anim.oncancel = function(){ el.style.overflow = ''; };
-              })(pp, pa);
-            }
-          }
         }
       }
       return;
@@ -5770,9 +5721,10 @@ function stepHtml(s, thinkMode){
     var shown = long ? th.substring(0, 200) + '…' : th;
     // 折叠状态按「第几步」记，面板重建（播报、步数变化）之后照样恢复。
     var tkey = nKey;
-    var userClosed = !!(window.__thinkClosed && window.__thinkClosed[tkey]);
-    // 跑着的时候默认摊开（要看它在想什么），但用户手动关过就别再自动弹开。
-    var open = (thinkMode === true) ? !userClosed : false;
+    var thState = !!(window.__thinkClosed && Object.prototype.hasOwnProperty.call(window.__thinkClosed, tkey));
+    // 跑着的时候默认摊开（要看它在想什么）；用户手动点过就以用户为准，
+    // 不管任务是运行中还是已完成，重建 DOM 后都恢复成用户留下的状态。
+    var open = thState ? !window.__thinkClosed[tkey] : (thinkMode === true);
     think = '<div class="think-block' + (thinkMode === true ? ' live' : '') + (open ? ' open' : '') +
       '" data-tk="' + esc(tkey) + '">' +
       '<div class="think-head"><span class="think-ico">◌</span>' +
@@ -5823,7 +5775,9 @@ function stepHtml(s, thinkMode){
   }
   var obs = body ? ('<div class="step-obs-wrap' + (bad?' bad':'') + '">' + body + '</div>') : '';
 
+  var stepOpen = !!(window.__stepOpen && window.__stepOpen[nKey]);
   return '<div class="step ' + (bad ? 'bad' : 'ok') + (stepClosed ? ' ucollapsed' : '') +
+    (stepOpen && !stepClosed ? ' open' : '') +
     '" data-sn="' + esc(nKey) + '">' + act + think + diffHtml(s) + obs + '</div>';
 }
 
@@ -7227,6 +7181,7 @@ function tick(){
         // 新任务：上一条任务里折叠过的步骤号会撞车，清掉折叠记忆
         window.__thinkClosed = {};
         window.__stepClosed = {};
+        window.__stepOpen = {};
         window.__lastTask = true;
         window.__lastTaskText = String(st.task || '');
         pullStream();
