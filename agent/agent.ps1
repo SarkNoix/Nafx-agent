@@ -4333,9 +4333,14 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         }
 
         if (-not $isFinalFinish) {
+            $prevWasFinish = ($state.steps.Count -gt 0 -and [string]$state.steps[-1].tool -eq 'finish')
             & $showFinishInterim $answer $true '' ''
             Write-Log ("  [{0}] finish(final=false) 阶段汇报：{1}" -f $step, $answer)
             $obs = '阶段汇报已记录并显示，任务还没结束。接着调用工具干活，全部做完后再调 finish 工具并把 final 填 true 正式交卷。'
+            if ($prevWasFinish) {
+                Write-Log ("  [{0}] 连续用 finish 汇报，提醒它立刻实际动手" -f $step)
+                $obs += ' 你上一步也是 finish 汇报：不要把 finish 当传话工具连续播报，现在立刻调用能实际干活的工具（run_ps1 / read_file / write_script 等）。'
+            }
             $history += (Format-ToolCallMessage -Act $act -CallId $callId)
             $history += @{ role = 'tool'; tool_call_id = $callId; content = $obs }
             continue
@@ -4440,10 +4445,13 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                     ([string]$_.note -match '运行|退出码')
                 })
                 $lastExec = if ($execSteps.Count -gt 0) { $execSteps[-1] } else { $null }
-                $claimsPass = ($answer -match '验证通过|测试通过|运行成功|执行成功|已成功.{0,12}(运行|验证|测试)|测试结果|结果[是为：:]\s*`?\d')
+                $claimsPass = ($answer -match '验证通过|测试通过|运行成功|执行成功|已成功.{0,12}(运行|验证|测试)|测试结果|结果[是为：:]\s*`?\d|预期(输出|结果)|应该(输出|结果)')
                 $execFailed = ($null -ne $lastExec -and [bool]$lastExec.ok -eq $false)
                 $neverRan = ($execSteps.Count -eq 0)
-                if (($execFailed -or $neverRan) -and $claimsPass) {
+                # 题面明确要求「跑测试」时，一次都没运行就直接交卷，不管措辞是「测试通过」
+                # 还是「预期输出是 15」，统统不算数。截图实测：模型只调 finish 播报两次，
+                # 再 read_file 两次，从没跑过 calc.ps1，却写「预期输出是 15」混过去。
+                if ($neverRan -or ($execFailed -and $claimsPass)) {
                     $script:failNudge = [int]$script:failNudge + 1
                     if ($execFailed) {
                         $errTxt = [string]$lastExec.obs
@@ -4459,8 +4467,10 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                     }
                     Write-Log ("  [没测就交卷] 任务要求跑测试，一趟下来一次都没运行过，打回")
                     $history += @{ role = 'user'; content = (
-                        "任务要求写完脚本跑一下测试，但你到现在一次都没真的运行过它，答案里却写了测试结果。" +
-                        "现在用 run_ps1（或 file_editor action=run）真的跑一次，把看到的真实输出写进 finish；跑挂了就先修再跑。") }
+                        "任务要求写完脚本跑一下测试，但你到现在一次都没真的运行过它，答案里却写了测试结果——" +
+                        "「预期输出 / 应该输出」不算结果，必须真的跑出来。" +
+                        "现在立刻用 run_ps1（或 file_editor action=run）真的跑一次，把看到的真实输出写进 finish；跑挂了就先修再跑。" +
+                        "不要再用 finish 汇报进度，直接用工具跑。" ) }
                     & $showFinishInterim $answer $false '上一条 finish 未采用：任务要求跑测试，但一次都没运行过' '' $true
                     continue
                 }
