@@ -3218,6 +3218,8 @@ $script:planFinishNudge = 0
 # finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
 # 实测 85 字的答复去回答「几行」这种问题，光字数就扣掉 1/3 分）。
 $script:lenNudge = 0
+# finish 时「没干活却只回『已完成/搞定』空话」的打回次数。只给 1 次。
+$script:emptyFinishNudge = 0
 # finish 时「用 find /c 数行数、但数字和文件真实行数对不上」的打回次数。只给 1 次。
 # find 只认 CRLF：纯 LF 的文件会被数成 1 行（实测 expr-report-number 答 1，实际 5）。
 $script:countNudge = 0
@@ -4317,9 +4319,25 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         if (-not $isFinalFinish) {
             & $showFinishInterim $answer $true '' ''
             Write-Log ("  [{0}] finish(final=false) 中途汇报：{1}" -f $step, $answer)
-            $obs = '阶段汇报已记录并显示，任务还没结束。接着调用工具干活，全部做完后再调 finish(answer="...", final=true) 正式交卷。'
+            $obs = '阶段汇报已记录并显示，任务还没结束。接着调用工具干活，全部做完后再调 finish 工具并把 final 填 true 正式交卷。'
             $history += (Format-ToolCallMessage -Act $act -CallId $callId)
             $history += @{ role = 'tool'; tool_call_id = $callId; content = $obs }
+            continue
+        }
+
+        # ---- 收尾前查：没干活却只交「已完成/搞定」这种空话 ----
+        # 模型被啰嗦守卫打回后经常摆烂写「已完成。」，用户完全看不到答案。
+        $emptyFiller = ($answer.Trim() -match '^(已完成|完成了|搞定|搞定了|做好了|处理完成|已处理|完成)[。.!！]?$')
+        $didRealAction = (@($state.steps | Where-Object {
+            $_.tool -and $_.tool -notin @('finish', 'note', 'think', 'plan', 'say', 'rethink', 'check')
+        }).Count -gt 0)
+        if ($emptyFiller -and -not $didRealAction -and $script:emptyFinishNudge -lt 1) {
+            $script:emptyFinishNudge = 1
+            Write-Log ("  [空话交卷] 没干活却只回复「" + $answer.Trim() + "」，打回让它直接回答问题")
+            & $showFinishInterim $answer $false '上一条 finish 未采用：没干活却只回「已完成/搞定」这种空话' ''
+            $history += @{ role = 'user'; content = (
+                "别用「已完成 / 搞定」这种空话交卷！这条任务没有让你操作文件，用户是在问你问题。" +
+                "请直接回答用户的问题本身，用一两句话把实际内容说出来，再调 finish 工具并把 final 填 true。" ) }
             continue
         }
 
@@ -4453,12 +4471,13 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # 打回去之后模型反而不会答了，连着两次空转、最后被截断，答得更差。
         # 所以现在要求三件事同时成立：任务短（≤34 字）、只问一件事（没有「然后/再/分别」）、
         # 明确是一句话类的要求。
-        $oneShotAsk = (($TaskText.Trim().Length -le 34) -and
+        $isOpenAnswer = ($TaskText -match '介绍|说说|讲讲|聊聊|解释|自我介绍|你是谁')
+        $oneShotAsk = (-not $isOpenAnswer) -and (($TaskText.Trim().Length -le 34) -and
                       (-not ($TaskText -match '然后|，再|；再|分别|同时|两个|以及|并且')) -and
                       ($TaskText -match '告诉我|一句话|写一句话|几行|多少|是谁|是什么|叫什么|哪个')) -or
                       # 极短的任务（十几个字）本身就是一行活：「创建 a.txt 写入 hello」
                       # 实测答案写了 63 字，白扣长度分
-                      ($TaskText.Trim().Length -le 20 -and
+                      (-not $isOpenAnswer -and $TaskText.Trim().Length -le 20 -and
                        -not ($TaskText -match '报告|总结|说明|列|详细|分析'))
         if ($oneShotAsk -and $script:lenNudge -lt 1 -and $answer.Trim().Length -gt 40) {
             $script:lenNudge = 1
@@ -4466,7 +4485,8 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             $history += @{ role = 'user'; content = (
                 "你这句答复 " + $answer.Trim().Length + " 个字，太长了。这个任务只要一句话的结论" +
                 "（比如「写好了 tag.txt」、或者直接给那个数字/名字）。" +
-                "不要再重新推理：把结论压到 30 字以内，直接放进 finish 的 answer 字段交回来。") }
+                "不要再重新推理：保留关键结论并压到 30 字以内，直接放进 finish 的 answer 字段交回来。" +
+                "不许只回「已完成 / 搞定」这种空话。") }
             & $showFinishInterim $answer $false '上一条 finish 未采用：答案太啰嗦，被要求压缩后再交卷' ''
             continue
         }
