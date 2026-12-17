@@ -4285,7 +4285,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         }
         $answer = Repair-AnswerTail $answer
 
-        # final 参数：必须由模型明确填写。false=还没结束的中途汇报，true=正式交卷。
+        # final 参数：必须由模型明确填写。false=还没结束的阶段汇报，true=正式交卷。
         # 不能把漏填/写错默认当 true：小模型输出少或 JSON 残缺时会误收尾，
         # 把中途话甚至空话判成结束。缺省/无法识别时一律按「未结束」处理并打回让它写清。
         $isFinalFinish = $false
@@ -4309,15 +4309,17 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         Write-Log ("  [答复] " + $answer.Trim().Length + " 字 · final=" + $isFinalFinish + $(if ($hasFinalParam) { '' } else { '（未填，按未结束处理）' }))
 
         $showFinishInterim = {
-            param([string]$Text, [bool]$Ok, [string]$Obs, [string]$Reject = '')
+            param([string]$Text, [bool]$Ok, [string]$Obs, [string]$Reject = '', [bool]$FinalIntent = $false)
             $showText = $Text.Trim()
             if ($showText.Length -ge 2) {
-                # 气泡永远按正常文字显示：被打回的 finish 也要保留原文，不能套「失败提示」替换掉。
-                try { Add-SessionTurn -Role 'assistant' -Content $showText -Ok $true -Kind 'interim' } catch { }
+                # 气泡永远按正常文字显示：阶段汇报 / 被退回的最终草稿都保留原文。
+                # 二者必须分开标：被退回的是「草稿」，不是「中途汇报（未结束）」。
+                $sessKind = if ($Ok) { 'interim' } else { 'rejected' }
+                try { Add-SessionTurn -Role 'assistant' -Content $showText -Ok $true -Kind $sessKind } catch { }
             }
-            $state.steps += @{ n = $step; think = $think; tool = 'finish'; arg = ''; ok = $Ok; final = $false
+            $state.steps += @{ n = $step; think = $think; tool = 'finish'; arg = ''; ok = $Ok; final = $FinalIntent
                                note = $showText; raw = $res.raw_calls; obs = $Obs; sec = $res.seconds; tok = $res.tokens }
-            $state.phase = if ($Ok) { '阶段汇报，继续中' } else { '阶段汇报未采用，继续中' }
+            $state.phase = if ($Ok) { '阶段汇报，继续中' } else { 'finish 被退回，继续中' }
             Write-State $state
         }
 
@@ -4332,7 +4334,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
 
         if (-not $isFinalFinish) {
             & $showFinishInterim $answer $true '' ''
-            Write-Log ("  [{0}] finish(final=false) 中途汇报：{1}" -f $step, $answer)
+            Write-Log ("  [{0}] finish(final=false) 阶段汇报：{1}" -f $step, $answer)
             $obs = '阶段汇报已记录并显示，任务还没结束。接着调用工具干活，全部做完后再调 finish 工具并把 final 填 true 正式交卷。'
             $history += (Format-ToolCallMessage -Act $act -CallId $callId)
             $history += @{ role = 'tool'; tool_call_id = $callId; content = $obs }
@@ -4349,7 +4351,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             if ($script:emptyFinishNudge -lt 2) {
                 $script:emptyFinishNudge = [int]$script:emptyFinishNudge + 1
                 Write-Log ("  [空话交卷] 没干活却只回复「" + $answer.Trim() + "」（第 " + $script:emptyFinishNudge + " 次），打回让它直接回答问题")
-                & $showFinishInterim $answer $false '上一条 finish 未采用：没干活却只回「已完成/搞定」这种空话' ''
+                & $showFinishInterim $answer $false '上一条 finish 未采用：没干活却只回「已完成/搞定」这种空话' '' $true
                 $history += @{ role = 'user'; content = (
                     "别用「已完成 / 搞定」这种空话交卷！这条任务没有让你操作文件，用户是在问你问题。" +
                     "请直接回答用户的问题本身，用一两句话把实际内容说出来，再调 finish 工具并把 final 填 true。" ) }
@@ -4377,7 +4379,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "你交的这句话是「请稍候 / 我将去读 / 我无法直接执行」这种预告或推脱，不是任务结果。" +
                 "finish 一调任务就结束了，没人会等你「稍候」。能用工具就直接用：看文件用 read_file/read_lines/run_cmd，" +
                 "查进程用 run_ps/run_cmd，查端口用 net_ports。现在就调用工具拿到真实结果，再把实际看到的东西写进 finish(answer=...)。" ) }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：只是预告/推脱，不是任务结果' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：只是预告/推脱，不是任务结果' '' $true
             continue
         }
 
@@ -4397,7 +4399,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "没有就 list_dir/find_files 看清楚，再用 write_script + run_ps1 或 move_path/write_file 直接操作。" +
                 "不要贴代码让用户自己跑；拿到真实结果后再 finish。"
             $history += @{ role = 'user'; content = $histMsg }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：在说环境限制/无法执行，没有真的动手' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：在说环境限制/无法执行，没有真的动手' '' $true
             continue
         }
 
@@ -4414,7 +4416,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "你还要继续做，就不能 finish —— 改用 note(text=`"下一步：...`") 告诉用户进度，" +
                 "然后立刻调用真实工具继续做（有流程模板就照模板里的 skill 命令，如 sort_by_ext -Apply；没有就 list_dir/read_file/write_script/run_ps1/move_path）。" +
                 "全部做完、拿到真实结果后才 finish。" ) }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：答案还是计划/下一步，不是最终结果' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：答案还是计划/下一步，不是最终结果' '' $true
             continue
         }
 
@@ -4452,14 +4454,14 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                             "但你的 finish 答案里写「测试通过 / 结果是 …」—— 这个结果是编的，不成立。" +
                             "现在对着上面的真实报错修脚本（replace_in_file 或 write_file 都行），修完真的跑一次（run_ps1 / file_editor run），" +
                             "看到真实输出后再 finish；如果跑出来确实不对，就如实写没通过、错在哪，别编测试结果。") }
-                        & $showFinishInterim $answer $false '上一条 finish 未采用：脚本执行失败，答案却说通过' ''
+                        & $showFinishInterim $answer $false '上一条 finish 未采用：脚本执行失败，答案却说通过' '' $true
                         continue
                     }
                     Write-Log ("  [没测就交卷] 任务要求跑测试，一趟下来一次都没运行过，打回")
                     $history += @{ role = 'user'; content = (
                         "任务要求写完脚本跑一下测试，但你到现在一次都没真的运行过它，答案里却写了测试结果。" +
                         "现在用 run_ps1（或 file_editor action=run）真的跑一次，把看到的真实输出写进 finish；跑挂了就先修再跑。") }
-                    & $showFinishInterim $answer $false '上一条 finish 未采用：任务要求跑测试，但一次都没运行过' ''
+                    & $showFinishInterim $answer $false '上一条 finish 未采用：任务要求跑测试，但一次都没运行过' '' $true
                     continue
                 }
             }
@@ -4479,7 +4481,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                         "题目要求跑完确认结果是 $wantNum，你这句答复里没给出这个结果。" +
                         "如果已经跑过，把实际输出写进答复（例如「跑过，输出 $wantNum」）；" +
                         "如果还没跑，先 run_ps1 跑一遍再说结论。别再重写脚本，只补这一句，然后 finish。") }
-                    & $showFinishInterim $answer $false "上一条 finish 未采用：题目要求确认结果 $wantNum，答复里没写" ''
+                    & $showFinishInterim $answer $false "上一条 finish 未采用：题目要求确认结果 $wantNum，答复里没写" '' $true
                     continue
                 }
             }
@@ -4512,7 +4514,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "（比如「写好了 tag.txt」、或者直接给那个数字/名字）。" +
                 "不要再重新推理：保留关键结论并压到 30 字以内，直接放进 finish 的 answer 字段交回来。" +
                 "不许只回「已完成 / 搞定」这种空话。") }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：答案太啰嗦，被要求压缩后再交卷' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：答案太啰嗦，被要求压缩后再交卷' '' $true
             continue
         }
 
@@ -4550,7 +4552,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "这个任务问的是「现在/今年/最新」的事实，你的记忆里没有正确答案 —— " +
                 "不许凭印象答，也不许说「尚未公布」就收尾。" +
                 "先用 web_search 真的搜一次；搜到了再 finish，搜不到就如实说搜不到。") }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：时效性问题还没联网搜索' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：时效性问题还没联网搜索' '' $true
             continue
         }
 
@@ -4594,7 +4596,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "磁盘上现在实际只有：" + $snap + " —— 里面没有 " + ($wantFiles -join '、') + "。" +
                 "所以「已经写好了」这句不成立，别再这么说。" +
                 "下一步：长脚本用「```powershell[文件名]」围栏写（框架会落盘），短的用 write_file；写完再 finish。") }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：任务点名的文件还没有写' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：任务点名的文件还没有写' '' $true
             continue
         }
 
@@ -4670,7 +4672,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                     'command 填任务要的路径（如 paid.jsonl）。别重写内容、别建新目录、别再用 write_file 写一遍。' +
                     '还不存在的，按任务说的路径真的做出来（路径逐字照抄，别自己加 data\ 前缀）。' +
                     '如果这个东西本来就该由某个脚本生成，就把那个脚本跑起来。做完再 finish。') }
-                & $showFinishInterim $answer $false '上一条 finish 未采用：任务点名的文件还不存在或位置不对' ''
+                & $showFinishInterim $answer $false '上一条 finish 未采用：任务点名的文件还不存在或位置不对' '' $true
                 continue
             }
         }
@@ -4707,7 +4709,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                                     "你用 find /c 数的是 $frel，那个命令只按 CRLF 分行，" +
                                     "纯 LF 的文件会被数成 1 行。这个文件真实的换行数是 $realCount。" +
                                     "先用 read_file 打开 $frel 自己看一眼确认，再按真实数字 finish。") }
-                                & $showFinishInterim $answer $false "上一条 finish 未采用：文件真实行数是 $realCount，和答复里的数字对不上" ''
+                                & $showFinishInterim $answer $false "上一条 finish 未采用：文件真实行数是 $realCount，和答复里的数字对不上" '' $true
                                 continue
                             }
                         }
@@ -4732,7 +4734,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                     "不要改 answer 蒙混，去把缺的东西补齐：入口能跑的 .ps1、README/用法、数据保存、失败提示。" +
                     "如果脚本需要参数，用 run_ps1 带上真实参数跑一次（例如 command=`"add 今天开会`"），" +
                     "不要只 write_script 空跑。补齐后再实际跑一次，最后 finish 时用一两句话告诉用户怎么用。" ) }
-                & $showFinishInterim $answer $false ('上一条 finish 未采用：项目验收还缺 ' + ($audit.Missing -join '；')) ''
+                & $showFinishInterim $answer $false ('上一条 finish 未采用：项目验收还缺 ' + ($audit.Missing -join '；')) '' $true
                 continue
             }
         }
@@ -4766,7 +4768,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "你到现在没有真的移动过文件 —— 「目录已存在，无需新建」不等于做完了，文件还在原地。" +
                 "有现成技能就直接用（归类用 skill(command=`"sort_by_ext -Path . -Apply`")）；没有就用 move_path 把文件一个个挪进对应目录。" +
                 "别贴脚本让用户自己跑，你现在就做完。") }
-            & $showFinishInterim $answer $false '上一条 finish 未采用：归类任务还没真的移动文件' ''
+            & $showFinishInterim $answer $false '上一条 finish 未采用：归类任务还没真的移动文件' '' $true
             continue
         }
 
@@ -5574,8 +5576,8 @@ try {
                 try {
                     $o2 = $allL[$li] | ConvertFrom-Json
                     if ([string]$o2.role -eq 'assistant') {
-                        # 中途汇报的 finish 永远保留，不和最终答案合并：用户要求所有 finish 始终可见。
-                        if ([string]$o2.kind -eq 'interim') { break }
+                        # 阶段汇报/退回草稿的 finish 永远保留，不和最终答案合并：用户要求所有 finish 始终可见。
+                        if ([string]$o2.kind -in @('interim', 'rejected')) { break }
                         $c2 = [string]$o2.content
                         $c2n = & $norm $c2
                         # 判定「同一句话」：
@@ -5646,7 +5648,7 @@ try {
         [pscustomobject]@{
             n = $s.n; tool = $s.tool; arg = $s.arg; ok = $s.ok
             # think 只在当轮给用户看，历史抽屉里不留（存了也会把「历史」变长）。
-            think = ''; note = $s.note
+            think = ''; note = $s.note; final = $s.final; obs = $s.obs
         }
     }
     $rec = [pscustomobject]@{

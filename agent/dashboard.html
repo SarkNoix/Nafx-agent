@@ -2493,6 +2493,9 @@ header button,.side-actions button{
 [data-theme="glass"] .msg.noteb .who{
   color:rgba(255,255,255,.75);
 }
+/* 被退回的草稿：保留原文，但用暖色标清「这不是最终答案」 */
+.msg.noteb.rejected .bubble{border-left-color:var(--warn);}
+.msg.noteb.rejected .who{color:var(--warn);}
 
 
 /* ============================================================
@@ -5650,12 +5653,15 @@ function msgBubble(m, idx){
   var kind = String(m.kind || '');
   var isThink = (role === 'assistant' && kind === 'think');
   var isInterim = (role === 'assistant' && kind === 'interim');
+  var isRejected = (role === 'assistant' && kind === 'rejected');
   var isNote  = (role === 'assistant' && kind === 'say');
   var cls = 'msg ' + role + (m.ok === false ? ' fail' : '') +
-            (isThink ? ' thinking' : '') + ((isNote || isInterim) ? ' noteb' : '') +
-            (isInterim ? ' interim' : '');
+            (isThink ? ' thinking' : '') + ((isNote || isInterim || isRejected) ? ' noteb' : '') +
+            (isInterim ? ' interim' : '') + (isRejected ? ' rejected' : '');
   var who = (role === 'user') ? '你'
-          : (isThink ? 'Nafx 在想' : (isInterim ? 'Nafx · 中途汇报' : (isNote ? 'Nafx · 进度' : 'Nafx')));
+          : (isThink ? 'Nafx 在想'
+          : (isRejected ? 'Nafx · 退回草稿（继续处理中）'
+          : (isInterim ? 'Nafx · 阶段汇报' : (isNote ? 'Nafx · 进度' : 'Nafx'))));
   var files = (m.files && m.files.length) ? ('<div class="files">涉及：' + esc(m.files.join('、')) + '</div>') : '';
   var content = String(m.content || '');
   if (m.ok === false) content = friendlyFail(content);
@@ -5730,8 +5736,14 @@ function toolPhrase(tool, arg, step){
     case 'notify':                          return '提醒了你';
     case 'answer':                          return '回答你';
     case 'finish':
-      if (step && step.final === false) return '中途汇报（未结束）';
-      return '完成任务';
+      if (step && step.ok === false){
+        var obs = String(step.obs || '');
+        if (obs.indexOf('final') >= 0) return 'finish 参数不全 · 已退回';
+        if (step.final === true) return '最终回答被退回 · 继续处理';
+        return '阶段汇报被退回 · 继续处理';
+      }
+      if (step && step.final === false) return '阶段汇报 · 任务继续';
+      return '最终回答 · 任务结束';
     default: return t || '?';
   }
 }
@@ -5876,13 +5888,17 @@ function stepHtml(s, thinkMode){
   if (tool === 'finish' && s.note){
     var nt = String(s.note);
     if (nt.length > 1400) nt = nt.substring(0,1400) + '…';
-    body += '<span class="label">' + (s.final === false ? '未结束的 finish' : '交卷内容') + '</span>' +
+    var noteLabel = '最终回答';
+    if (bad) noteLabel = '被退回的草稿（未采用）';
+    else if (s.final === false) noteLabel = '阶段汇报内容（任务继续）';
+    body += '<span class="label">' + noteLabel + '</span>' +
             '<pre class="step-obs">' + esc(nt) + '</pre>';
   }
   if (s.obs){
     var o = String(s.obs);
+    if (tool === 'finish' && bad) o = o.replace(/^上一条 finish 未采用：/, '');
     if (o.length > 1400) o = o.substring(0,1400) + '…';
-    body += '<span class="label' + (bad?' err':'') + '">' + (bad ? (tool === 'finish' ? '未采用' : '出错了') : '返回') + '</span>' +
+    body += '<span class="label' + (bad?' err':'') + '">' + (bad ? (tool === 'finish' ? '退回原因' : '出错了') : '返回') + '</span>' +
             '<pre class="step-obs' + (bad?' bad':'') + '">' + esc(o) + '</pre>';
   } else if (!body && tool === 'think'){
     // think 步骤本来就没有工具输出 —— 内容已经在上面「想法」块里了。
