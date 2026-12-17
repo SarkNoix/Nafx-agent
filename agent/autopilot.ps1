@@ -152,6 +152,7 @@ function Ask-WhatToDo {
 - 删除任何文件都必须先问用户（会弹窗，你等回答就行）
 - 不许碰系统目录、程序目录、用户配置目录
 - 不许关机、改注册表、改服务、建计划任务
+- **不许提结束/关闭/重启任何进程或服务、不许提关闭自主模式/监控/模型、不许删除或覆盖 Nafx 的程序/配置/技能/模型/日志**——那会把你自己（agent、monitor、autopilot、llama-server）干掉，任务直接废掉。你只在工作区和桌面里产出文件。
 
 看一眼现场，判断**有没有一件具体、能做完、有实际产出的事**值得做。
 
@@ -341,7 +342,11 @@ while ((Get-Date) -lt $endAt) {
     } elseif ($plan -match '任务[：:]\s*(.+)') {
         $taskText = $matches[1].Trim()
         if ($taskText.Length -ge 4) {
-            if ($DryRun) {
+            # 防自杀：模型自己提的「结束 powershell / 关闭自主模式 / 重启模型」
+            # 一律不派发，免得任务跑到一半把 autopilot/monitor/llama 干掉。
+            if ($taskText -match '(?i)(taskkill|stop-process|killall|pkill|杀掉|干掉|结束.{0,6}(进程|powershell|pwsh|模型|monitor|自主)|关闭.{0,6}(自主|监控|monitor|模型|llama|进程|服务)|停止.{0,6}(自主|监控|monitor|模型|llama)|重启.{0,6}(自主|监控|monitor|模型|llama|电脑)|shutdown|restart-computer|stop-computer)') {
+                AutoLog ('[防自杀] 拒绝派发：' + $taskText)
+            } elseif ($DryRun) {
                 AutoLog ('[演练] 本会执行：' + $taskText)
             } else {
                 $st = Invoke-Task -TaskText $taskText

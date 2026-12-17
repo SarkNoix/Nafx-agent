@@ -451,7 +451,15 @@ function Test-ScriptSafety {
            r = '脚本要删系统备份/改启动配置，不允许。' },
         # ---- 补：用户账号操作 ----
         @{ p = '(?i)\b(net\s+user|net\s+localgroup|New-LocalUser|Add-LocalGroupMember)\b';
-           r = '脚本在改用户账号，不允许。' }
+           r = '脚本在改用户账号，不允许。' },
+        # ---- 补：结束进程 / 干掉自己（run_cmd / run_ps1 / run_python 都不许绕）----
+        # 实测自主模式会写出/提议「结束 powershell 进程」这类任务，一不小心把
+        # agent、monitor、autopilot 甚至 llama-server 一起干掉。
+        # 要结束进程请走 kill_process 工具（那里有 Nafx 自身进程保护）。
+        @{ p = '(?i)(^|[&|;\r\n\s])(taskkill(\.exe)?|Stop-Process|killall|pkill|tskill)(\s|$|[;&|])';
+           r = '脚本要结束进程，不允许（可能把 agent/monitor/模型服务一起干掉）。要关程序请用 kill_process 工具，并且不能杀 Nafx 自身进程。' },
+        @{ p = '(?i)\b(os\.kill|os\.killpg|signal\.SIGKILL|signal\.SIGTERM)\b|Get-Process[^\r\n]*\.Kill\s*\(|WMI[^\r\n]*Terminate';
+           r = '脚本要直接杀进程，不允许（可能把 agent/monitor/模型服务一起干掉）。' },
         # ---- 补：Python / JScript 里的文件删除（run_python / run_js 也走这张表）----
         @{ p = '(?i)\b(os\.remove|os\.unlink|os\.rmdir|shutil\.rmtree)\b|\.unlink\s*\(';
            r = '脚本里有删除操作（os.remove / unlink / rmtree）。要删文件请用 delete_path 工具（会先问你）。' }
@@ -2155,11 +2163,24 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 $what = ([string]$Action.command).Trim()
                 if ([string]::IsNullOrWhiteSpace($what)) { throw 'command 里填进程名（如 notepad）或 PID' }
                 # 保护：这些绝对不能杀
-                $protect = @('system', 'idle', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'smss', 'explorer', 'dwm')
+                $protect = @('system', 'idle', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'smss', 'explorer', 'dwm', 'llama-server')
+                # Nafx 自身进程（当前宿主、agent、monitor、autopilot、watchdog、模型服务）
+                # 一律保护：否则自主模式一句 kill powershell 就把自己连锅端了。
+                $critIds = @()
+                try {
+                    $critIds = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+                        $_.ProcessId -eq $PID -or
+                        ([string]$_.Name -match '(?i)^(llama-server|llama-cli)(\.exe)?$') -or
+                        ([string]$_.CommandLine -match '(?i)(monitor\.ps1|watchdog\.ps1|autopilot\.ps1|agent\.ps1|launcher\.ps1|llama-server)')
+                    } | ForEach-Object { [int]$_.ProcessId })
+                } catch { $critIds = @([int]$PID) }
+                if ($critIds -notcontains [int]$PID) { $critIds += [int]$PID }
                 $killed = @()
                 $numId = 0
                 if ([int]::TryParse($what, [ref]$numId)) {
-                    if ($numId -eq $PID) { throw "不能杀自己：PID $PID 正是现在正在执行命令的这个进程。" }
+                    if ($critIds -contains $numId) {
+                        throw "不能杀 Nafx 自身进程（PID $numId）：它属于 agent / monitor / 自主模式 / 模型服务，杀了会把系统自己干掉。"
+                    }
                     $p = Get-Process -Id $numId -ErrorAction SilentlyContinue
                     if (-not $p) { throw "没有 PID 为 $numId 的进程" }
                     if ($protect -contains $p.ProcessName.ToLowerInvariant()) { throw "$($p.ProcessName) 是系统进程，不能杀" }
@@ -2171,12 +2192,16 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                     $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
                     if ($procs.Count -eq 0) { throw "没有叫 $name 的进程在跑" }
                     foreach ($p in $procs) {
-                        # 自己的宿主进程不能杀，杀了这条命令就再也回不来了
-                        if ($p.Id -eq $PID) { $killed += "$name (PID $($p.Id)，跳过自己)"; continue }
+                        # 当前宿主、agent、monitor、autopilot、watchdog、模型服务都不能杀
+                        if ($critIds -contains [int]$p.Id) { $killed += "$name (PID $($p.Id)，跳过 Nafx 自身进程)"; continue }
                         try { $pid2 = $p.Id; $p.Kill(); $killed += "$name (PID $pid2)" } catch { }
                     }
                 }
-                if ($killed.Count -eq 0) { throw "没能结束 $what（可能需要管理员权限）" }
+                $realKilled = @($killed | Where-Object { $_ -notmatch '跳过 Nafx 自身进程' })
+                if ($realKilled.Count -eq 0) {
+                    if ($killed.Count -gt 0) { throw "不能结束 $what：这些全是 Nafx 自身进程（agent / monitor / 自主模式 / 模型服务），杀掉会把系统自己干掉。" }
+                    throw "没能结束 $what（可能需要管理员权限）"
+                }
                 return ("已结束：" + ($killed -join '、'))
             }
 
