@@ -3784,6 +3784,11 @@ header #btnModel,header #btnQueue,header #btnJobs,header #btnHist,header #btnSet
 .think-meta{margin-left:6px;font-size:10.5px;color:var(--faint);font-weight:400}
 [data-theme="su"] .step:not(.open) .think-block.live,
 [data-theme="mo"] .step:not(.open) .think-block.live{display:block}
+/* 但用户亲手把这一步收起（点过步骤行）之后，上面那条强制显示不该再把它弹回来。
+   以前就是这样：点「思考」行收起 → 动画收完 → 这条规则又把思考块显示出来，
+   看起来像「收起后又自动展开」。 */
+[data-theme="su"] .step:not(.open).ucollapsed .think-block.live,
+[data-theme="mo"] .step:not(.open).ucollapsed .think-block.live{display:none}
 
 /* ============================================================
    精修层：平面化（替换原来的"深色玻璃"）
@@ -5122,7 +5127,13 @@ document.addEventListener('click', function(e){
            收起反向播放完再藏，否则收起会突兀地跳一下。 */
         var spring = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
         var dur = 340;
+        var sn = stp.getAttribute('data-sn') || '';
+        if (!window.__stepClosed) window.__stepClosed = {};
         if (stp.classList.contains('open')){
+          // 记下「这一步是用户亲手收起的」：重建时保持收起，
+          // 素/墨主题里那条 .think-block.live 强制显示也要让路（见 CSS .ucollapsed）。
+          if (sn) window.__stepClosed[sn] = true;
+          stp.classList.add('ucollapsed');
           var closing = stp.querySelectorAll('.think-block, .step-obs-wrap');
           var canAnim = closing.length > 0;
           for (var ci=0; ci<closing.length; ci++){ if (!closing[ci].animate) canAnim = false; }
@@ -5148,6 +5159,8 @@ document.addEventListener('click', function(e){
             }
           }
         } else {
+          if (sn) delete window.__stepClosed[sn];
+          stp.classList.remove('ucollapsed');
           stp.classList.add('open');
           if (stp.animate){
             var parts = stp.querySelectorAll('.think-block, .step-obs-wrap');
@@ -5663,6 +5676,9 @@ function stepHtml(s, thinkMode){
   var tool = String(s.tool || '?');
   var arg = String(s.arg || '');
   var phrase = toolPhrase(tool, arg);
+  var nKey = String(s.n || 0);
+  // 用户手动收起过的步骤：重建 DOM 后照样保持收起（不然一轮播报/新步骤就弹回来）
+  var stepClosed = !!(window.__stepClosed && window.__stepClosed[nKey]);
 
   // ① 想什么（独立一块，和「做了什么」分开）
   // 原来 think 挤在「做了什么」那个灰条里，和工具名、参数混成一行，
@@ -5673,7 +5689,7 @@ function stepHtml(s, thinkMode){
     var long = th.length > 200;
     var shown = long ? th.substring(0, 200) + '…' : th;
     // 折叠状态按「第几步」记，面板重建（播报、步数变化）之后照样恢复。
-    var tkey = String(s.n || 0);
+    var tkey = nKey;
     var userClosed = !!(window.__thinkClosed && window.__thinkClosed[tkey]);
     // 跑着的时候默认摊开（要看它在想什么），但用户手动关过就别再自动弹开。
     var open = (thinkMode === true) ? !userClosed : false;
@@ -5727,7 +5743,8 @@ function stepHtml(s, thinkMode){
   }
   var obs = body ? ('<div class="step-obs-wrap' + (bad?' bad':'') + '">' + body + '</div>') : '';
 
-  return '<div class="step ' + (bad ? 'bad' : 'ok') + '">' + act + think + diffHtml(s) + obs + '</div>';
+  return '<div class="step ' + (bad ? 'bad' : 'ok') + (stepClosed ? ' ucollapsed' : '') +
+    '" data-sn="' + esc(nKey) + '">' + act + think + diffHtml(s) + obs + '</div>';
 }
 
 /* 跑着的思考块可能比可视区高：每次重绘后把滚动条压到底，
@@ -7105,6 +7122,9 @@ function tick(){
       if (busy && !wasBusy) {
         resetStream();
         streamSeq = 0;
+        // 新任务：上一条任务里折叠过的步骤号会撞车，清掉折叠记忆
+        window.__thinkClosed = {};
+        window.__stepClosed = {};
         window.__lastTask = true;
         window.__lastTaskText = String(st.task || '');
         pullStream();
