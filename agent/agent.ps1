@@ -1397,8 +1397,11 @@ function Add-SessionTurn {
         [double]$CacheHit = 0, [int]$CtxUsed = 0, [int]$CtxLimit = 0
     )
     try {
-        $clean = ($Content -replace '\s+', ' ').Trim()
-        if ($clean.Length -gt 500) { $clean = $clean.Substring(0, 500) + '…' }
+        # 注意：这里不能把换行压成空格、也不能 500 字砍掉 ——
+        # 实测「写个计算器 calc.ps1」的答案 726 字，一压一砍，面板上代码块直接断成
+        # 「```powershell param( [double…」。原样保留换行和 Markdown，只留 8000 字兜底上限。
+        $clean = ($Content -replace "`r`n", "`n").Replace("`r", "`n").Trim()
+        if ($clean.Length -gt 8000) { $clean = $clean.Substring(0, 8000) + '…（后略）' }
         if ($Raw.Length -gt 4000) { $Raw = $Raw.Substring($Raw.Length - 4000) }
         $fileJson = (($Files | Where-Object { $_ -and $_ -match '\.\w{1,5}$' } | Select-Object -Unique | ForEach-Object { To-JsonStr $_ }) -join ',')
         # 每段话落盘时顺手生成摘要（纯规则，不调模型）。
@@ -4231,7 +4234,9 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
     # 结果一条播报都没有，用户还是看不到进度。
     if ($toolName -eq 'think' -and $think.Trim().Length -ge 8) {
         $bc = $think.Trim()
-        if ($bc.Length -gt 160) { $bc = $bc.Substring(0, 160) + '…' }
+        # 以前 160 字就砍，面板上「Nafx 在想」永远断在半句「…我将先写出脚本，然后立…」。
+        # 想的过程用户要能看全，只留 2000 字兜底防极端长文。
+        if ($bc.Length -gt 2000) { $bc = $bc.Substring(0, 2000) + '…' }
         # 带上步数，把多次 think 分开。
         # 原来所有 think 都塞进同一条消息，连成一片，看不出哪句是第几步想的。
         Add-SessionNote -Text ("第" + $step + "步 · " + $bc) -Kind 'think'
@@ -5413,12 +5418,14 @@ try {
     #
     # 判断：以这些开头的基本都是工具返回，不是自然语言回答。
     $looksLikeToolOut = ($sessText -match '^\s*(文件\s*\S+\s*的内容|目录\s*\S+\s*的内容|找到\s*\d+\s*个|已写入|已创建|已移动|已删除|已覆盖|（想法已记下|出错了：|错误：)')
-    if ($looksLikeToolOut -or $sessText.Length -gt 400) {
+    # 只有「工具回执被错当成答案」时才压成一句摘要。
+    # 以前还加了「长度 > 400 就砍成 120 字」，结果正常的带代码块长答案在面板上被截成
+    # 「```powershell param( [double…」。答案再长也是模型说的话，原样保留
+    # （Add-SessionTurn 里有 8000 字兜底，完整 raw 仍记在「原输出」里）。
+    if ($looksLikeToolOut) {
         $short = ($sessText -replace '\s+', ' ').Trim()
         if ($short.Length -gt 120) { $short = $short.Substring(0, 120) + '…' }
         $sessText = $short
-        # 太长或明显是工具输出，只在会话里留一句摘要，
-        # 完整内容在「原输出」抽屉里能看（下面 $sessRaw 仍然记全）。
     }
 
     $sessOk = ([string]$state.status -eq 'done')
