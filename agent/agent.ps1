@@ -1126,7 +1126,7 @@ function Trim-ToolsToBudget {
     # 无论如何都要留的：没它们干不成活
     $mustKeep = @('think', 'note', 'finish', 'say', 'rethink', 'plan', 'skill', 'split_task',
                   'file_editor', 'git', 'web_search', 'web_fetch',
-                  'read_file', 'write_file', 'append_file', 'list_dir')
+                  'read_file', 'write_file', 'append_file', 'list_dir', 'run_cmd')
 
     $list = @($Names)
     $json = Get-ToolsJsonWithFinish -Names $list
@@ -2745,7 +2745,11 @@ try {
 # 按任务挑 project.md 的相关段落（不再是全量 1826 token）
 $sysFull = $SystemPrompt
 # 网络调试任务用不到项目背景，加载了只会挤占 5120 上下文
-$isNetTask = $TaskText -match '抓包|数据包|端口|改包|重写|重放|发包|代理|pcap|401|抓.{0,8}请求|请求.*改|net_'
+# 注意：别把「端口」单独当抓包任务 —— 「面板端口连续没响应」是排障，不是抓包。
+# 以前一棍子敲成网络调试，把读文件/跑命令的工具全砍成只剩抓包三件套，
+# 模型读不了日志、查不了进程，最后交了句「请稍候，我将去读取」的瞎话。
+$netTaskRe = '抓包|抓流量|数据包|改包|重放|发包|pcap|pktmon|wireshark|401|抓.{0,8}请求|请求.*改|改.*请求|重写.{0,6}(请求|包)|net_(capture|packets|rewrite|send|proxy)'
+$isNetTask = $TaskText -match $netTaskRe
 $projPick = if ($isNetTask) { '' } else { Get-ProjectPromptFor -Task $TaskText }
 if ($projPick) {
     $sysFull = $SystemPrompt + "`n`n" + $projPick
@@ -2755,7 +2759,7 @@ if ($projPick) {
 }
 
 # 网络调试任务给一张四步速查：4B 模型照抄比读长描述管用
-if ($TaskText -match '抓包|数据包|端口|改包|重写|重放|发包|代理|pcap|401|抓.{0,8}请求|请求.*改|net_') {
+if ($isNetTask) {
     # 从任务里抠出「端口 + 路径」，直接给一条能抄的调用；4B 模型常常只给 seconds
     $netPort = ''; $netPath = ''
     if ($TaskText -match '(\d{2,5})\s*的\s*(/[A-Za-z0-9_\-./]*)') { $netPort = $matches[1]; $netPath = $matches[2] }
@@ -2792,7 +2796,7 @@ if ($FlowsLoaded) {
         } else {
             # 没匹配到流程：至少给一张技能速查表，别让它裸奔。
             # 网络调试任务有自己的四步速查，再塞技能表只会挤爆 5120 上下文。
-            if ($TaskText -notmatch '抓包|数据包|端口|改包|重写|重放|发包|代理|pcap|401|抓.{0,8}请求|请求.*改|net_(packets|rewrite|capture)') {
+            if (-not $isNetTask) {
             $fallback = @'
 
 ## 没见过的任务，先想清楚再动手
@@ -2855,7 +2859,7 @@ try {
 
             # 网络调试任务：模板给的无关工具太多（19 个），4B 模型上下文扛不住。
             # 只留「看包 / 改包 / 抓包 / 查端口」这条链上的工具。
-            if ($TaskText -match '抓包|数据包|端口|改包|重写|重放|发包|代理|pcap|401|抓.{0,8}请求|请求.*改|net_(packets|rewrite)') {
+            if ($isNetTask) {
                 $netCore = @('net_capture', 'net_packets', 'net_rewrite', 'say', 'finish')
                 $flowTools = @($netCore | Where-Object { $_ -in @('say', 'finish') -or $script:ToolSchemaMap.ContainsKey($_) })
                 Write-Log ("  网络调试任务，工具收到 " + $flowTools.Count + " 个：" + ($flowTools -join ','))
@@ -2886,7 +2890,7 @@ try {
             $defaultTools = @($defaultTools) + $extraTools
             Write-Log ("  按任务关键词补了工具：" + ($extraTools -join ','))
         }
-        if ($TaskText -match '抓包|数据包|端口|改包|重写|重放|发包|代理|pcap|401|抓.{0,8}请求|请求.*改|net_(packets|rewrite)') {
+        if ($isNetTask) {
             $netCore = @('net_capture', 'net_packets', 'net_rewrite', 'say', 'finish')
             $defaultTools = @($netCore | Where-Object { $_ -in @('say', 'finish') -or $script:ToolSchemaMap.ContainsKey($_) })
             Write-Log ("  网络调试任务，工具收到 " + @($defaultTools).Count + " 个：" + (@($defaultTools) -join ','))
@@ -3216,7 +3220,9 @@ $script:projectPassed = $false
 $script:errThinkNudge = 0
 # 时效性问题却没联网搜索的打回次数。同样限 2 次。
 $script:webNudge = 0
-# finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
+# finish 时「交的是预告不是结果」的打回次数。限 2 次：
+# 实测小模型会 finish(answer="请稍候，我将执行文件读取操作…")，任务标完成但啥也没干。
+$script:hedgeNudge = 0# finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
 # 实测 85 字的答复去回答「几行」这种问题，光字数就扣掉 1/3 分）。
 $script:lenNudge = 0
 # finish 时「用 find /c 数行数、但数字和文件真实行数对不上」的打回次数。只给 1 次。
@@ -4269,6 +4275,20 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         $answer = Repair-AnswerTail $answer
         Write-Log ("  [答复] " + $answer.Trim().Length + " 字")
 
+        # ---- 收尾前查：交的是不是「预告」而不是结果 ----
+        # 实测 Gemini/Gemma 在工具被砍窄时，finish 交「请稍候，我将去读日志」——状态变完成，其实什么都没查。
+        # finish 就是交卷：承诺「接下来/稍候去做」的一律打回，让它现在真的动手。
+        $hedgePat = '请稍候|请稍等|稍等一下|稍等片刻|我将尝试|我将执行|我将读取|我将检查|我将列出|我将运行|我将使用|我将调用|我将分析|接下来我(将|会|去|要)|稍后我|马上(去|来)?(执行|读取|检查|运行|调用)|我会先(读|查|看|运行|检查|调用)|我无法直接(执行|运行)|无法直接(执行|运行)|不能直接(执行|运行)'
+        if ($answer -match $hedgePat -and $script:hedgeNudge -lt 2) {
+            $script:hedgeNudge = [int]$script:hedgeNudge + 1
+            Write-Log ("  [只预告没动手] 答复是「稍候/我将去做」，不是结果，打回")
+            $history += @{ role = 'user'; content = (
+                "你交的这句话是「请稍候 / 我将去读 / 我无法直接执行」这种预告或推脱，不是任务结果。" +
+                "finish 一调任务就结束了，没人会等你「稍候」。能用工具就直接用：看文件用 read_file/read_lines/run_cmd，" +
+                "查进程用 run_ps/run_cmd，查端口用 net_ports。现在就调用工具拿到真实结果，再把实际看到的东西写进 finish(answer=...)。" ) }
+            continue
+        }
+
         # ---- 收尾前查：任务要求「自测并确认某个结果」，答复里有没有这个结果 ----
         # 只看题面里明写的「确认输出 15 / 确认结果是 15」这种，没提到数字的不查，避免误伤。
         if ($script:verifyNudge -lt 1) {
@@ -4369,8 +4389,8 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # 另一个例外：只读任务。「数一下 data/inv.txt 有多少行」本来就不该写文件，
         # 这条却只看「点了文件名」，于是被判成没写，硬逼模型把 inv.txt 覆盖重写，
         # 数出来的答案反而被自己改坏（实测 expr-report-number 就是这么丢分的）。
-        $isReadOnlyTask = (($TaskText -match '读一下|读一下|读|数一下|数数|统计|算一下|告诉我|列一下|列出|查一下|看一眼|多少行|几行|是什么') -and
-                           -not ($TaskText -match '写|建|生成|保存|存进|存到|追加|改成|修改|替换|合并|转成|转换|导出|放到|记进|记到|做成'))
+        $isReadOnlyTask = (($TaskText -match '读一下|读|数一下|数数|统计|算一下|告诉我|列一下|列出|查一下|查|看一眼|看看|看|多少行|几行|是什么|说明|诊断|分析|报告|检查|怎么回事|发生了什么|恢复没有|状态|原因') -and
+                           -not ($TaskText -match '写|建|生成|保存|存进|存到|追加|改成|修改|替换|合并|转成|转换|导出|放到|记进|记到|做成|创建|新建'))
         $isNotWriteTask = ($TaskText -match '删|移除|重命名|改名|移动|挪|剪切' -or
                            $isReadOnlyTask -or
                            $TaskText -match '不要(自己)?新建|不要(自己)?创建|不要写文件|别(自己)?新建|别(自己)?创建' -or

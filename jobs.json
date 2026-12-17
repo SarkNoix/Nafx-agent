@@ -39,7 +39,7 @@
       "mode": "auto",
       "priority": 8,
       "readonly": true,
-      "task": "面板端口（config.json 的 monitorPort）连续两次没响应。看 logs\\watchdog.log 最近 40 行和 llama-server 进程状态，说明发生了什么、现在恢复没有",
+      "task": "面板端口（config.json 的 monitorPort）连续两次没响应。看 E:\\Nafx\\logs\\watchdog.log 最近 40 行，并检查 llama-server 进程现在是否在运行，说明发生了什么、现在恢复没有。只读诊断，不要新建、修改或移动任何文件",
       "note": "面板不在时走 agent.ps1 直跑；如果模型也挂了，这条会失败并记在 jobs.log"
     },
     {
