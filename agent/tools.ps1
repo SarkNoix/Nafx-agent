@@ -1091,11 +1091,55 @@ function Invoke-AiTool {
 
                 # ---- .ps1 里写 "\n"：解析不过就自动换成 `n ----
                 # 只在解析失败时动手，正常脚本（含 C:\new 这种路径）一个字不改。
+                $ps1AutoFix = ''
+                $ps1SyntaxErr = ''
                 if ($full -match '\.ps1$') {
                     $fixedPs = Repair-Ps1IfBroken $content
                     if ($fixedPs -ne $content) {
                         $content = $fixedPs
                         $deEscaped = $true
+                        $ps1AutoFix += '（已自动把双引号里的 \n 换成 `n）'
+                    }
+                    # 和 write_script 同一套常见笔误修正：小模型十次错八次都在这几处
+                    if ($content -match '(?i)Out-File\s+-Path\b') {
+                        $content = $content -replace '(?i)Out-File\s+-Path\b', 'Out-File -FilePath'
+                        $ps1AutoFix += '（已自动修正 Out-File -Path → -FilePath）'
+                    }
+                    if ($content -match '(?i)\bAppend-Content\b') {
+                        $content = $content -replace '(?i)\bAppend-Content\b', 'Add-Content'
+                        $ps1AutoFix += '（已自动修正 Append-Content → Add-Content）'
+                    }
+                    if ($content -match '(?m)^\s*\$param\s*\(') {
+                        $content = [regex]::Replace($content, '(?m)^(\s*)\$param\s*\(', '$1param(')
+                        $ps1AutoFix += '（已自动修正 $param( → param(）'
+                    }
+                    foreach ($cm in [regex]::Matches($content, '\$([A-Za-z_][A-Za-z0-9_]*):')) {
+                        $vn = $cm.Groups[1].Value
+                        if ($vn -notin @('env', 'global', 'script', 'local', 'private')) {
+                            $content = $content.Replace($cm.Value, '${' + $vn + '}:')
+                            $ps1AutoFix += '（已自动修正 "$' + $vn + ':" → "${' + $vn + '}:"）'
+                        }
+                    }
+                    # 写完立刻语法体检：以前只有 write_script 检查，模型改走 write_file 就绕过检查，
+                    # 语法错了也回「写入成功，直接 finish」，等真跑起来才发现，然后还谎报验证通过。
+                    $peList = $null
+                    [System.Management.Automation.Language.Parser]::ParseInput($content, [ref]$null, [ref]$peList) | Out-Null
+                    if ($peList -and $peList.Count -gt 0) {
+                        $pe0 = $peList[0]
+                        $eln = [int]$pe0.Extent.StartLineNumber
+                        $eline = ''
+                        $elns = @($content -split "`r?`n")
+                        if ($eln -ge 1 -and $eln -le $elns.Count) { $eline = $elns[$eln - 1].Trim() }
+                        $ps1SyntaxErr = ("脚本语法错误（第 $eln 行）：$($pe0.Message.Trim())；出错的行：$eline 。" +
+                                         '常见原因：大括号没配对（elseif/else 前多写了一个 }）、引号没闭合、把 \n 写进了双引号。' +
+                                         "多分支判断建议改用 switch，例如 switch ($op) { '+' { 1 } '-' { 2 } default { 0 } }。")
+                    }
+                    if ($ps1SyntaxErr -eq '' -and $content -match '(?ms)^\s*param\s*\([\s\S]*?\)\s*\r?\n\s*param\s*\(') {
+                        $ps1SyntaxErr = '一个脚本只能有一个 param 块：把两行参数合并到一行 param(...) 里。'
+                    }
+                    if ($ps1SyntaxErr -eq '') {
+                        $prisk = Test-ScriptSafety -Code $content
+                        if ($prisk) { $ps1SyntaxErr = '脚本被安全策略拒绝：' + $prisk }
                     }
                 }
 
@@ -1171,13 +1215,21 @@ function Invoke-AiTool {
                     throw "写不进去：$($_.Exception.Message)。文件可能正被其他程序打开。"
                 }
                 $escHint = $(if ($deEscaped) { ' （内容里的 \" 是多余转义，已自动去掉一层；下次按原样写引号即可）' } else { '' })
+                $doneTip = $escHint
+                if ($full -match '\.ps1$') {
+                    if ($ps1SyntaxErr) {
+                        throw ($ps1SyntaxErr + "`n已写入 $(Get-RelDisplay $full)（内容保留着，别整段重写）。$ps1AutoFix" +
+                               "`n下一步：用 replace_in_file 或 file_editor 只改出错的那几行，改完用 run_ps1 带真实参数跑一遍；跑通之前别 finish，更别说验证通过。")
+                    }
+                    $doneTip = ' 语法体检通过（只说明能解析，不等于跑对）：下一步用 run_ps1 带真实参数跑一遍，看到真实输出后再 finish。' + $ps1AutoFix
+                }
                 if ($existed) {
                     $moveHint = $(if ($usedForMove) {
                         ' **注意：如果你是想「移动/复制」这个文件，用错工具了** —— write_file 只会写内容，不会挪走源文件。挪文件要用 move_path。'
                     } else { '' })
-                    return "已覆盖 $(Get-RelDisplay $full)（$($content.Length) 字符）。**这是整个文件重写，原来的内容已经没了。** 本意是追加的话应该用 append_file。" + $moveHint + "改完了直接 finish。" + $escHint
+                    return "已覆盖 $(Get-RelDisplay $full)（$($content.Length) 字符）。**这是整个文件重写，原来的内容已经没了。** 本意是追加的话应该用 append_file。" + $moveHint + $(if ($full -match '\.ps1$') { '' } else { '改完了直接 finish。' }) + $doneTip
                 }
-                return "已写入 $(Get-RelDisplay $full)（$($content.Length) 字符）。写入成功，不用再读一遍验证，直接 finish。" + $escHint
+                return "已写入 $(Get-RelDisplay $full)（$($content.Length) 字符）。" + $(if ($full -match '\.ps1$') { '' } else { '写入成功，不用再读一遍验证，直接 finish。' }) + $doneTip
             }
 
             'file_editor' {

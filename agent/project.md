@@ -13,6 +13,11 @@
 
 **写文件用 `Set-Content -Path` / `Add-Content -Path`**；`Out-File` 的参数叫 `-FilePath`，写 `-Path` 会报参数不存在。
 
+**写完自己数大括号**：`if` / `elseif` / `else` 的 `{` 和 `}` 必须一一配对，`elseif`、`else` 前面**不能多写 `}`**；
+分支超过 3 个改用 `switch ($op) { '+' { ... } '-' { ... } default { ... } }`（运算符用单引号括起）。
+**算完要输出结果本身**：`Write-Output $result`，不要 `Write-Output "$a + $b"`（那只打算式，看不出对错）。
+`.ps1` 用 `write_script` 或 `write_file` 落盘都会做语法体检：报错指出第几行，就只改那一行，改完立刻 `run_ps1`。
+
 ## 「写个工具」就是写脚本，不是手动干活
 
 用户说「写个工具 / 做个脚本 / 搞个程序」，意思是产出一个**能反复跑的 `.ps1`**，
