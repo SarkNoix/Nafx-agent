@@ -2545,19 +2545,17 @@ function Close-WithResult {
         [int]$StepCount
     )
     # 从 steps 末尾往前找最后一条「真实的」观察。
-    # 跳过框架自己的驳回/跳过文案 —— 否则步数用尽时，答案会是
-    # 「（已跳过重写）这个文件刚在第 15 步写过…」，用户看了只会更困惑。
+    # 跳过框架自己的驳回文案，否则步数用尽时答案会是一句框架提示，用户看了更困惑。
     $lastObs = ''
     for ($ci = $State.steps.Count - 1; $ci -ge 0; $ci--) {
-        if ([bool]$State.steps[$ci].dup) { continue }
         $cob = [string]$State.steps[$ci].obs
-        if ($cob -match '^\s*（已跳过重写）|^\s*（没写文件）|^\s*（文件核对）|^\s*（没归类）') { continue }
+        if ($cob -match '^\s*（没写文件）|^\s*（文件核对）|^\s*（没归类）') { continue }
         if ($cob.Trim()) { $lastObs = $cob; break }
     }
 
     # 步数用尽：别拿最后一条工具回执当答案交出去。
     # 实测 lv4：18 步全花在反复改写同一个脚本，最后面板上蹦出一句
-    # 「已跳过重写…」—— 用户根本不知道发生了什么。
+    # 框架提示 —— 用户根本不知道发生了什么。
     # 这种情况如实说没做完，再附一句最后的报错。
     if ($Reason -like '跑满*') {
         $errLine = @(($lastObs -split "`n") | ForEach-Object { $_.Trim() } |
@@ -4952,40 +4950,9 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         if ($diffPath) { $diffSnap = Get-PanelFileText $diffPath }
     }
 
-    # ---- 同一文件刚写过就别重写 ----
-    # 实测 lv0：第 3 步写完 logcheck.ps1（911 tok），第 9 步又整段重写一遍（915 tok），
-    # 前后内容几乎一样 —— 一次生成就要 4 分钟，纯浪费，还会把 KV 缓存挤爆。
-    $dupWriteObs = ''
-    if ($toolName -in @('write_file', 'write_script')) {
-        $rp = [string]$act.path
-        $rlen = ([string]$act.content).Length
-        if ($rp -and $rlen -gt 0 -and $script:LastWriteLog) {
-            $prev = @($script:LastWriteLog | Where-Object { $_.path -eq $rp -and ($step - [int]$_.step) -le 3 })
-            if ($prev.Count -gt 0) {
-                $plen = [int]$prev[-1].len
-                $tol = [Math]::Max(40, [int]($plen * 0.15))
-                if ([Math]::Abs($rlen - $plen) -le $tol) {
-                    $dupWriteObs = ('（已跳过重写）这个文件刚在第 ' + $prev[-1].step + ' 步写过（' + $plen + ' 字），' +
-                                    '这次内容长度几乎一样，重写没有意义。要改就用 replace_in_file / multi_edit 只改那几行；' +
-                                    '要验证就跑 run_ps1；已经写完就直接往下走。')
-                    Write-Log ('  [重复写] 跳过重写 ' + $rp + '（上次 ' + $plen + ' 字 / 这次 ' + $rlen + ' 字）')
-                }
-            }
-        }
-    }
-
     try {
-        if ($dupWriteObs) {
-            $ok = $false
-            $obs = $dupWriteObs
-        } else {
-            $obs = [string](Invoke-AiTool -Action $act)
-            if (-not $obs) { $obs = '（没有输出）' }
-            if ($toolName -in @('write_file', 'write_script')) {
-                if (-not $script:LastWriteLog) { $script:LastWriteLog = @() }
-                $script:LastWriteLog += @{ path = [string]$act.path; len = ([string]$act.content).Length; step = $step }
-            }
-        }
+        $obs = [string](Invoke-AiTool -Action $act)
+        if (-not $obs) { $obs = '（没有输出）' }
     } catch {
         $ok = $false
         $obs = Format-ToolError -Tool $toolName -Arg ([string]$act.path) -Message $_.Exception.Message
@@ -5019,7 +4986,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
 
     $state.steps += @{ n = $step; think = $think; tool = $toolName; arg = $stepArg; ok = $ok
                        note = (($obs -split "`n")[0]); raw = $res.raw_calls; obs = $obs; sec = $res.seconds; tok = $res.tokens
-                       fp2 = [string]$act.command; diff = $stepDiff; dup = [bool]$dupWriteObs }
+                       fp2 = [string]$act.command; diff = $stepDiff }
 
     if ($ok -and $planList.Count -gt 0) { $planList = Set-PlanStepDone -Plan $planList }
 
@@ -5173,12 +5140,9 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
     # 这里按「写类工具 + 同一路径」单独计一次数，不看 command、不区分是
     # write_script 还是 write_file —— 反正都是在反复覆盖同一个文件。
     $writeTools = @('write_file', 'write_script', 'append_file', 'replace_in_file', 'multi_edit', 'set_line')
-    # 被「重复写拦截」挡下来的那次不算写 —— 文件根本没动，账不能记在模型头上。
-    # 之前正是把这个跳过的也算进去，lv4 的「4 次写」里有 2 次其实是我拦的，
-    # 结果第 4 次就触发了强制收尾，19.8 分结束。
-    if ($toolName -in $writeTools -and $stepArg -and -not $dupWriteObs) {
+    if ($toolName -in $writeTools -and $stepArg) {
         $prevWrites = @($state.steps | Select-Object -Last 8 | Where-Object {
-            ([string]$_.tool -in $writeTools) -and ([string]$_.arg -eq $stepArg) -and (-not [bool]$_.dup)
+            ([string]$_.tool -in $writeTools) -and ([string]$_.arg -eq $stepArg)
         })
         $writeCount = $prevWrites.Count
         # 最后一次写脚本如果已经跑通了（write_script 自带执行，ok=true），
@@ -5227,7 +5191,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
     $sameToolCount = 0
     if ($toolName -notin $metaTools) {
         $recentSame = @($state.steps | Select-Object -Last 6 | Where-Object {
-            ([string]$_.tool -eq $toolName) -and (([string]$_.arg + '|' + [string]$_.fp2) -eq $stepFp) -and (-not [bool]$_.dup)
+            ([string]$_.tool -eq $toolName) -and (([string]$_.arg + '|' + [string]$_.fp2) -eq $stepFp)
         })
         # steps 里已经包含当前这一步，减掉它才是「之前重复过几次」
         $sameToolCount = [Math]::Max(0, $recentSame.Count - 1)
