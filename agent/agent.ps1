@@ -4285,23 +4285,28 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         }
         $answer = Repair-AnswerTail $answer
 
-        # final 参数：false=还没结束的中途汇报，true/缺省=正式交卷。
-        # 之前 finish 一调就结束，模型给多次 finish 时前面那次只会在打回分支里被静默吞掉；
-        # 现在所有 finish 都会落成步骤/会话，阶段汇报和最终收尾都始终可见。
-        $isFinalFinish = $true
+        # final 参数：必须由模型明确填写。false=还没结束的中途汇报，true=正式交卷。
+        # 不能把漏填/写错默认当 true：小模型输出少或 JSON 残缺时会误收尾，
+        # 把中途话甚至空话判成结束。缺省/无法识别时一律按「未结束」处理并打回让它写清。
+        $isFinalFinish = $false
         $finalRaw = ''
+        $hasFinalParam = $false
         if ($argsObj) {
             $propNames = @($argsObj.PSObject.Properties.Name)
-            if ($propNames -contains 'final') { $finalRaw = [string]$argsObj.final }
-            elseif ($propNames -contains 'done') { $finalRaw = [string]$argsObj.done }
-            elseif ($propNames -contains 'finished') { $finalRaw = [string]$argsObj.finished }
+            if ($propNames -contains 'final') {
+                $hasFinalParam = $true
+                $finalRaw = [string]$argsObj.final
+            }
         }
         if (-not $finalRaw) {
             $mFin = [regex]::Match($rawArgsForFinish, 'final\\?"?\s*[:=]\s*(true|false)')
-            if ($mFin.Success) { $finalRaw = $mFin.Groups[1].Value }
+            if ($mFin.Success) {
+                $hasFinalParam = $true
+                $finalRaw = $mFin.Groups[1].Value
+            }
         }
-        if ($finalRaw -match '^(?i:false|0|no|n|continue|unfinished|中途|未结束|还没结束|否)$') { $isFinalFinish = $false }
-        Write-Log ("  [答复] " + $answer.Trim().Length + " 字 · final=" + $isFinalFinish)
+        if ($finalRaw -match '^(?i:true|1|yes|y|结束|已结束|是)$') { $isFinalFinish = $true }
+        Write-Log ("  [答复] " + $answer.Trim().Length + " 字 · final=" + $isFinalFinish + $(if ($hasFinalParam) { '' } else { '（未填，按未结束处理）' }))
 
         $showFinishInterim = {
             param([string]$Text, [bool]$Ok, [string]$Obs, [string]$Reject = '')
@@ -4316,6 +4321,15 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             Write-State $state
         }
 
+        if (-not $hasFinalParam -or -not ($finalRaw -match '^(?i:true|1|yes|y|false|0|no|n|结束|已结束|是|中途|未结束|还没结束|否)$')) {
+            Write-Log ("  [" + $step + "] finish 没写清 final（" + $finalRaw + "），按未结束处理并打回")
+            & $showFinishInterim $answer $false '上一条 finish 未采用：final 参数缺失或写错，没确认是否真的结束' ''
+            $history += @{ role = 'user'; content = (
+                "你刚调的 finish 没有明确填写布尔参数 final，不能当作结束。" +
+                "final 必须明确填 true 或 false，不能省略：还没做完就填 false 并继续干活；已经全部做完、这是最终答案，就重新调 finish 把 final 填 true。" ) }
+            continue
+        }
+
         if (-not $isFinalFinish) {
             & $showFinishInterim $answer $true '' ''
             Write-Log ("  [{0}] finish(final=false) 中途汇报：{1}" -f $step, $answer)
@@ -4327,18 +4341,29 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
 
         # ---- 收尾前查：没干活却只交「已完成/搞定」这种空话 ----
         # 模型被啰嗦守卫打回后经常摆烂写「已完成。」，用户完全看不到答案。
-        $emptyFiller = ($answer.Trim() -match '^(已完成|完成了|搞定|搞定了|做好了|处理完成|已处理|完成)[。.!！]?$')
+        $emptyFiller = ($answer.Trim() -match '^(已完成|完成|搞定了?|做好了?|处理完成|已处理|好了|好的|ok|okay|done|finished?|结束|完毕)[。.!！~～\s]*$')
         $didRealAction = (@($state.steps | Where-Object {
             $_.tool -and $_.tool -notin @('finish', 'note', 'think', 'plan', 'say', 'rethink', 'check')
         }).Count -gt 0)
-        if ($emptyFiller -and -not $didRealAction -and $script:emptyFinishNudge -lt 1) {
-            $script:emptyFinishNudge = 1
-            Write-Log ("  [空话交卷] 没干活却只回复「" + $answer.Trim() + "」，打回让它直接回答问题")
-            & $showFinishInterim $answer $false '上一条 finish 未采用：没干活却只回「已完成/搞定」这种空话' ''
-            $history += @{ role = 'user'; content = (
-                "别用「已完成 / 搞定」这种空话交卷！这条任务没有让你操作文件，用户是在问你问题。" +
-                "请直接回答用户的问题本身，用一两句话把实际内容说出来，再调 finish 工具并把 final 填 true。" ) }
-            continue
+        if ($emptyFiller -and -not $didRealAction) {
+            if ($script:emptyFinishNudge -lt 2) {
+                $script:emptyFinishNudge = [int]$script:emptyFinishNudge + 1
+                Write-Log ("  [空话交卷] 没干活却只回复「" + $answer.Trim() + "」（第 " + $script:emptyFinishNudge + " 次），打回让它直接回答问题")
+                & $showFinishInterim $answer $false '上一条 finish 未采用：没干活却只回「已完成/搞定」这种空话' ''
+                $history += @{ role = 'user'; content = (
+                    "别用「已完成 / 搞定」这种空话交卷！这条任务没有让你操作文件，用户是在问你问题。" +
+                    "请直接回答用户的问题本身，用一两句话把实际内容说出来，再调 finish 工具并把 final 填 true。" ) }
+                continue
+            }
+            Write-Log ("  [空话交卷] 连续两次只回空话「" + $answer.Trim() + "」，判 failed 不判 done")
+            $state.status = 'failed'
+            $state.answer = "出错了：模型连续两次只回「" + $answer.Trim() + "」，没有回答问题。"
+            $state.summary = '出错了：模型只说空话没给答案。'
+            $state.elapsed = $clock.Elapsed.TotalSeconds
+            Write-State $state
+            Write-Closing -State $state -Status 'failed' -Summary $state.summary -StepCount $step
+            $finished = $true
+            break
         }
 
         # ---- 收尾前查：交的是不是「预告」而不是结果 ----
