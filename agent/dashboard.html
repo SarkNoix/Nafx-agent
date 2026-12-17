@@ -4162,6 +4162,32 @@ header #btnHist:hover,header #btnSettings:hover{
     transition-duration:.001ms!important;scroll-behavior:auto!important;
   }
 }
+
+/* ---------- 子智能体 / 后台程序 抽屉 ---------- */
+.sub-count{font-size:13px;color:var(--dim);margin:0 0 12px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sub-count b{font-size:24px;color:var(--fg);font-weight:700;line-height:1}
+.sub-cap{font-size:11px;color:var(--faint)}
+.sub-card{border:1px solid var(--line);border-radius:var(--radius);padding:11px 12px;margin-bottom:9px}
+.sub-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sub-head b{font-size:13.5px}
+.sub-st{font-size:10.5px;padding:1px 8px;border-radius:20px;border:1px solid var(--line);color:var(--dim)}
+.sub-st.idle{color:var(--ok);border-color:var(--ok-bd);background:var(--ok-bg)}
+.sub-st.stopped{color:var(--faint)}
+.sub-meta{margin-left:auto;font-size:11px;color:var(--faint)}
+.sub-role{font-size:12px;color:var(--dim);margin-top:4px;line-height:1.5}
+.sub-ctx{height:4px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}
+.sub-ctx i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.sub-ctx-n{font-size:10.5px;color:var(--faint);margin-top:3px}
+.sub-last{margin:7px 0 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.08);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto;font-family:inherit}
+.sub-sec-t{font-size:11px;color:var(--faint);letter-spacing:.8px;margin:18px 0 8px;border-top:1px solid var(--line);padding-top:14px}
+.bg-item{border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;margin-bottom:7px}
+.bg-top{display:flex;align-items:center;gap:7px;font-size:12px;flex-wrap:wrap}
+.bg-kind{font-size:10px;padding:1px 7px;border-radius:20px;background:var(--line);color:var(--dim)}
+.bg-kind.tool{color:var(--run);background:var(--run-bg);border:1px solid var(--run-bd)}
+.bg-kind.agent{color:var(--accent)}
+.bg-pid,.bg-mem{font-size:10.5px;color:var(--faint)}
+.bg-kill{margin-left:auto}
+.bg-cmd{font-size:11px;color:var(--faint);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -4214,6 +4240,7 @@ header #btnHist:hover,header #btnSettings:hover{
   </div>
   <button id="btnModel" class="ghost">模型</button>
   <button id="btnQueue" class="ghost">队列</button>
+  <button id="btnSubagent" class="ghost">子智能体</button>
   <button id="btnJobs" class="ghost">自动化</button>
   <button id="btnHist" class="ghost">历史</button>
   <button id="btnSettings" class="ghost">设置</button>
@@ -4468,6 +4495,11 @@ header #btnHist:hover,header #btnSettings:hover{
 <div class="drawer" id="jobsDrawer">
   <div class="drawer-head"><h2>自动化</h2><button class="ghost sm" onclick="closeDrawers()">关闭</button></div>
   <div class="drawer-body" id="jobsBody"></div>
+</div>
+
+<div class="drawer" id="subDrawer">
+  <div class="drawer-head"><h2>子智能体</h2><button class="ghost sm" onclick="closeDrawers()">关闭</button></div>
+  <div class="drawer-body" id="subBody"></div>
 </div>
 
 <!-- ============================================================
@@ -8134,6 +8166,107 @@ function openJobs(){
 }
 
 $('btnJobs').onclick = openJobs;
+
+/* ============================================================
+   子智能体 / 后台程序 抽屉
+   - /api/subagents     当前子智能体数量、列表、内存容量
+   - /api/bgprocs       面板 / 看门狗 / 模型服务 / 任务进程 / 工具任务(pwsh)
+   - /api/bgprocs/kill  终止工具任务（只允许 agent 的子孙进程）
+   ============================================================ */
+var subPoll = null;
+
+function subKindText(k){
+  return ({panel:'面板', watchdog:'看门狗', model:'模型服务', agent:'任务进程', tool:'工具任务'})[k] || k;
+}
+
+function loadSubPanel(){
+  var body = $('subBody');
+  if (!body) return;
+  Promise.all([fetchJson('/api/subagents'), fetchJson('/api/bgprocs')]).then(function(res){
+    var s = res[0], p = res[1];
+    // 没变化就不重画，免得 2 秒一次整块刷新闪眼
+    var fp = JSON.stringify([s, p]);
+    if (fp === window.__subFp) return;
+    window.__subFp = fp;
+
+    var out = '';
+    if (!s) {
+      out += '<div style="color:var(--err)">子智能体数据读取失败</div>';
+    } else {
+      var subs = Array.isArray(s.subs) ? s.subs : (s.subs ? [s.subs] : []);
+      if ($('btnSubagent')) $('btnSubagent').textContent = s.count > 0 ? ('子智能体 (' + s.count + ')') : '子智能体';
+      out += '<div class="sub-count"><b>' + (s.count||0) + '</b> 个子智能体' +
+             '<span class="sub-cap">内存可用 ' + esc(s.freeMB) + ' MB · 最多容纳 ' + esc(s.capMax) + ' 个</span></div>';
+      if (!subs.length) {
+        out += '<div style="color:var(--faint);font-size:13px;margin:0 0 14px">还没有子智能体。任务里让模型用 subagent 工具建一个，这里就会出现。</div>';
+      } else {
+        for (var i=0;i<subs.length;i++) {
+          var x = subs[i];
+          var pct = Math.min(100, Math.round(((x.ctxTokens||0) / (x.ctxMax||4096)) * 100));
+          var stCls = (x.status === 'stopped') ? 'stopped' : 'idle';
+          var stTxt = (x.status === 'stopped') ? '已停' : '待命';
+          out += '<div class="sub-card">' +
+            '<div class="sub-head"><b>' + esc(x.name) + '</b>' +
+            '<span class="sub-st ' + stCls + '">' + stTxt + '</span>' +
+            '<span class="sub-meta">' + (x.rounds||0) + ' 轮 · ' + esc(x.updated||'') + '</span></div>' +
+            (x.role ? '<div class="sub-role">' + esc(x.role) + '</div>' : '') +
+            '<div class="sub-ctx"><i style="width:' + pct + '%"></i></div>' +
+            '<div class="sub-ctx-n">上下文 ≈ ' + (x.ctxTokens||0) + ' / ' + (x.ctxMax||4096) + ' token</div>' +
+            (x.last ? '<pre class="sub-last">' + esc(x.last) + '</pre>' : '<div style="color:var(--faint);font-size:12px;margin-top:6px">还没说过话</div>') +
+            '</div>';
+        }
+      }
+    }
+
+    var procs = (p && Array.isArray(p.procs)) ? p.procs : ((p && p.procs) ? [p.procs] : []);
+    out += '<div class="sub-sec-t">后台程序 (' + procs.length + ')</div>';
+    if (!procs.length) {
+      out += '<div style="color:var(--faint);font-size:12px">没有正在跑的后台程序</div>';
+    } else {
+      for (var k=0;k<procs.length;k++) {
+        var q = procs[k];
+        out += '<div class="bg-item"><div class="bg-top">' +
+          '<span class="bg-kind ' + esc(q.kind) + '">' + esc(subKindText(q.kind)) + '</span>' +
+          '<b>' + esc(q.name) + '</b>' +
+          '<span class="bg-pid">PID ' + esc(q.pid) + '</span>' +
+          '<span class="bg-mem">' + esc(q.memMB) + ' MB</span>' +
+          (q.killable ? '<button class="danger sm bg-kill" data-pid="' + esc(q.pid) + '">终止</button>' : '') +
+          '</div><div class="bg-cmd" title="' + esc(q.cmd||'') + '">' + esc(q.cmd||'') + '</div></div>';
+      }
+    }
+    body.innerHTML = out;
+
+    var ks = body.querySelectorAll('.bg-kill');
+    for (var m=0;m<ks.length;m++) {
+      ks[m].onclick = function(){
+        var pid = this.getAttribute('data-pid');
+        if (!pid) return;
+        this.disabled = true;
+        fetch('/api/bgprocs/kill', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({pid: Number(pid)}) })
+          .then(function(r){ return r.json(); })
+          .then(function(rs){
+            toast(rs && rs.ok ? '已终止 PID ' + pid : ((rs && rs.msg) || '失败'));
+            window.__subFp = '';
+            loadSubPanel();
+          })
+          .catch(function(){ toast('请求失败'); });
+      };
+    }
+  }).catch(function(){});
+}
+
+$('btnSubagent').onclick = function(){
+  openDrawer('subDrawer');
+  window.__subFp = '';
+  $('subBody').innerHTML = '<div class="set-loading"><span class="spinner"></span><span>读取中…</span></div>';
+  loadSubPanel();
+  if (subPoll) clearInterval(subPoll);
+  subPoll = setInterval(function(){
+    var d = $('subDrawer');
+    if (!d || d.className.indexOf('on') < 0) { clearInterval(subPoll); subPoll = null; return; }
+    loadSubPanel();
+  }, 2000);
+};
 
 function histDetail(h){
   var out = '';

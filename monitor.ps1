@@ -1111,6 +1111,111 @@ function Get-SystemContext {
     }
 }
 
+# ---------------- 子智能体 / 后台程序（面板抽屉用） ----------------
+
+$script:BgSnapAt = [datetime]::MinValue
+$script:BgSnapList = @()
+
+function Get-SubagentPanelData {
+    # 读 agent\subagents\*.json（和 agent\subagent.ps1 写的同一个目录），给面板的「子智能体」抽屉用
+    $subDir = Join-Path $Root 'agent\subagents'
+    $subs = @()
+    if (Test-Path -LiteralPath $subDir) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $subDir -Filter *.json -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)) {
+            try {
+                $o = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
+                if (-not $o -or -not $o.name) { continue }
+                $subs += [pscustomobject]@{
+                    name      = [string]$o.name
+                    role      = [string]$o.role
+                    status    = [string]$o.status
+                    rounds    = [int]$o.rounds
+                    ctxTokens = [int]$o.ctxTokens
+                    ctxMax    = 4096
+                    created   = [string]$o.created
+                    updated   = [string]$o.updated
+                    last      = [string]$o.last
+                }
+            } catch { }
+        }
+    }
+    # 内存容量：和 agent\subagent.ps1 同一套算法（每个 400MB + 给系统留 250MB，上限 6）
+    $freeMB = -1
+    try { $freeMB = [int]((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { }
+    $capMax = 0
+    if ($freeMB -ge 0) {
+        $usable = $freeMB - 250
+        if ($usable -ge 400) { $capMax = [int][Math]::Floor($usable / 400); if ($capMax -gt 6) { $capMax = 6 } }
+    } else { $capMax = 1 }
+    return [pscustomobject]@{ count = @($subs).Count; freeMB = $freeMB; capMax = $capMax; ctxMax = 4096; subs = @($subs) }
+}
+
+function Get-BgProcSnapshot {
+    param([switch]$NoCache)
+    # 后台程序快照：面板 / 看门狗 / 模型服务 / 任务进程(agent) / 工具任务(agent 的子孙 pwsh、powershell、cmd)
+    try {
+        if (-not $NoCache -and $script:BgSnapList -and ((Get-Date) - $script:BgSnapAt).TotalSeconds -lt 2) { return $script:BgSnapList }
+    } catch { }
+    $all = @()
+    try {
+        $all = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='cmd.exe' OR Name='llama-server.exe'" -ErrorAction SilentlyContinue)
+    } catch { }
+    $byId = @{}
+    foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }
+
+    $agentIds = @{}
+    foreach ($p in $all) {
+        $cl = [string]$p.CommandLine
+        if ($cl -match 'agent[\\/]agent\.ps1' -or $cl -match 'train[\\/]train\.ps1') { $agentIds[[int]$p.ProcessId] = $true }
+    }
+
+    $selfPid = $PID
+    $items = @()
+    foreach ($p in $all) {
+        $procId = [int]$p.ProcessId
+        $nm = ([string]$p.Name).ToLower()
+        $cl = [string]$p.CommandLine
+        $kind = ''
+        $killable = $false
+        if ($nm -eq 'llama-server.exe') { $kind = 'model' }
+        elseif ($procId -eq $selfPid -and $cl -match 'monitor\.ps1') { $kind = 'panel' }
+        elseif ($cl -match 'watchdog(\.ps1|\.exe)') { $kind = 'watchdog' }
+        elseif ($agentIds.ContainsKey($procId)) { $kind = 'agent' }
+        else {
+            $cur = $procId
+            $isChild = $false
+            for ($d = 0; $d -lt 6; $d++) {
+                $pp = $byId[$cur]
+                if (-not $pp) { break }
+                $par = [int]$pp.ParentProcessId
+                if ($agentIds.ContainsKey($par)) { $isChild = $true; break }
+                if ($par -le 0 -or $par -eq $cur) { break }
+                $cur = $par
+            }
+            if ($isChild) { $kind = 'tool'; $killable = $true }
+        }
+        if (-not $kind) { continue }
+
+        $cmdShort = ($cl -replace '\s+', ' ').Trim()
+        if ($cmdShort.Length -gt 240) { $cmdShort = $cmdShort.Substring(0, 240) + '…' }
+        $memMB = 0
+        try { $memMB = [int][Math]::Round(([double]$p.WorkingSetSize) / 1MB) } catch { }
+        $started = ''
+        try {
+            $cd = $p.CreationDate
+            if ($cd -is [datetime]) { $started = $cd.ToString('HH:mm:ss') }
+            elseif ($cd) { $started = ([Management.ManagementDateTimeConverter]::ToDateTime([string]$cd)).ToString('HH:mm:ss') }
+        } catch { }
+        $items += [pscustomobject]@{
+            pid = $procId; ppid = [int]$p.ParentProcessId; name = [string]$p.Name
+            kind = $kind; cmd = $cmdShort; memMB = $memMB; started = $started; killable = $killable
+        }
+    }
+    $script:BgSnapList = $items
+    $script:BgSnapAt = Get-Date
+    return $items
+}
+
 # ---------------- 启动 ----------------
 
 # 当前是不是管理员权限（面板启动时决定，agent 继承）
@@ -1285,6 +1390,42 @@ while ($listener.IsListening) {
                         $script:SysCtxAt = Get-Date
                     }
                     Send-Text -Response $resp -Text $sysJson
+                }
+
+                '/api/subagents' {
+                    # 子智能体抽屉：当前数量 + 列表 + 内存容量
+                    $sd = Get-SubagentPanelData
+                    $subsArr = @($sd.subs)
+                    $subsJson = if ($subsArr.Count -gt 0) { ConvertTo-Json -InputObject $subsArr -Depth 4 -Compress } else { '[]' }
+                    $out2 = '{"ok":true,"count":' + [int]$sd.count + ',"freeMB":' + [int]$sd.freeMB +
+                            ',"capMax":' + [int]$sd.capMax + ',"ctxMax":' + [int]$sd.ctxMax +
+                            ',"subs":' + $subsJson + '}'
+                    Send-Text -Response $resp -Text $out2
+                }
+
+                '/api/bgprocs' {
+                    # 后台程序显示：面板 / 看门狗 / 模型服务 / 任务进程 / 工具任务(pwsh、powershell、cmd)
+                    $bgArr = @(Get-BgProcSnapshot)
+                    $bgJson = if ($bgArr.Count -gt 0) { ConvertTo-Json -InputObject $bgArr -Depth 4 -Compress } else { '[]' }
+                    Send-Text -Response $resp -Text ('{"ok":true,"procs":' + $bgJson + '}')
+                }
+
+                '/api/bgprocs/kill' {
+                    # 只允许终止「工具任务」（agent 起的 pwsh / powershell / cmd 子进程）；
+                    # 面板、看门狗、模型服务、agent 本体一律不让从这里杀。
+                    if ($method -ne 'POST') { Send-Text -Response $resp -Text '{"ok":false,"msg":"只支持 POST"}' -Code 405; break }
+                    $killPid = 0
+                    try { $killPid = [int]((Read-Body $ctx.Request | ConvertFrom-Json).pid) } catch { }
+                    if ($killPid -le 0) { Send-Text -Response $resp -Text '{"ok":false,"msg":"缺少 pid"}' -Code 400; break }
+                    $snap = @(Get-BgProcSnapshot -NoCache)
+                    $hit = @($snap | Where-Object { [int]$_.pid -eq $killPid })
+                    if ($hit.Count -eq 0) { Send-Text -Response $resp -Text '{"ok":false,"msg":"进程已经不在了"}' -Code 404; break }
+                    if (-not [bool]$hit[0].killable) {
+                        Send-Text -Response $resp -Text '{"ok":false,"msg":"只能终止工具任务（agent 起的 pwsh / powershell / cmd 子进程）"}' -Code 403; break
+                    }
+                    try { Stop-ProcessTree -TopPid $killPid } catch { }
+                    $script:BgSnapAt = [datetime]::MinValue
+                    Send-Text -Response $resp -Text ('{"ok":true,"pid":' + $killPid + '}')
                 }
 
                 '/api/queue' {
