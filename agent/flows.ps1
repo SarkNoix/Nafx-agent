@@ -119,54 +119,40 @@ function Format-Flow {
     if (-not $Flow) { return '' }
 
     $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("## 这个任务的执行模板：$($Flow.name)")
-    [void]$sb.AppendLine('')
-    [void]$sb.AppendLine("**目标**：$($Flow.goal)")
-    [void]$sb.AppendLine('')
-    [void]$sb.AppendLine('**必须按这个顺序走，一步都不能跳：**')
-    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine("## 执行模板：$($Flow.name)")
+    [void]$sb.AppendLine("目标：$($Flow.goal)")
+    [void]$sb.AppendLine('按顺序做：')
 
     foreach ($st in @($Flow.steps)) {
-        [void]$sb.AppendLine("$($st.n). $($st.do)")
-        if ($st.need) { [void]$sb.AppendLine("   完成标准：$($st.need)") }
+        $line = "$($st.n). $($st.do)"
+        if ($st.need) { $line += "（验收：$($st.need)）" }
+        [void]$sb.AppendLine($line)
     }
 
     # 常见操作直接给命令，省得模型自己想
     $cheat = @($Flow.cheatsheet)
     if ($cheat.Count -gt 0) {
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine('**这类活儿通常这么干**（照着抄，别自己想）：')
+        [void]$sb.AppendLine('照着做：')
         foreach ($c in $cheat) { [void]$sb.AppendLine("- $c") }
     }
 
     # 该用哪些工具、别用哪些——这是硬约束里最实的一条
     $sug = @($Flow.suggest_tools)
     if ($sug.Count -gt 0) {
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine('**这个任务该用的工具**（优先从这里面选）：')
-        foreach ($s in $sug) { [void]$sb.AppendLine("- $s") }
+        [void]$sb.AppendLine('优先用：' + ($sug -join '；'))
     }
     $rej = @($Flow.reject_tools)
     if ($rej.Count -gt 0) {
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine('**这些工具跟本任务无关，别调**：' + ($rej -join '、'))
+        [void]$sb.AppendLine('别用：' + ($rej -join '、'))
     }
 
     $forbid = @($Flow.forbid)
     if ($forbid.Count -gt 0) {
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine('**这几件事绝对不能做：**')
-        foreach ($f in $forbid) {
-            [void]$sb.AppendLine("- $f")
-        }
+        [void]$sb.AppendLine('禁止：' + ($forbid -join '；'))
     }
 
     if ($Flow.example) {
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine('**照着这个做：**')
-        [void]$sb.AppendLine('```')
-        [void]$sb.AppendLine([string]$Flow.example)
-        [void]$sb.AppendLine('```')
+        [void]$sb.AppendLine('示例：' + [string]$Flow.example)
     }
 
     [void]$sb.AppendLine('')
