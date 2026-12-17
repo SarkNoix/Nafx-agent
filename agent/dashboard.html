@@ -2538,19 +2538,84 @@ header button,.side-actions button{
 .mtrans{
   font-family:inherit;font-size:12.8px;line-height:1.72;
 }
+.mtrans{padding:10px 12px}
 .mtrans .tl{padding:2px 0}
-.mtrans .tl-key{color:var(--dim)}
-.mtrans .tl-val{color:var(--fg)}
+.mtrans .tl-empty{color:var(--faint);font-style:italic}
+/* 单次调用：独立小卡片，参数 key/value 分两列，长文本走 Markdown 排版 */
+.mtrans .tl-call{
+  background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+  padding:9px 11px 10px;margin:0 0 8px;
+}
+.mtrans .tl-call:last-child{margin-bottom:0}
+.mtrans .tl-call-head{display:flex;align-items:center;gap:7px;min-width:0}
+.mtrans .tl-idx{
+  flex-shrink:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums;
+  color:var(--faint);background:rgba(127,127,127,.12);
+}
 .mtrans .tl-tool{
   display:inline-block;padding:1px 7px;border-radius:5px;
   background:rgba(90,150,255,.16);color:var(--accent);
   font-family:ui-monospace,Consolas,monospace;font-size:11.5px;
-  border:1px solid rgba(90,150,255,.3);
+  border:1px solid rgba(90,150,255,.3);flex-shrink:0;
 }
-.mtrans .tl-name{color:var(--accent);font-weight:600}
+.mtrans .tl-name{color:var(--accent);font-weight:600;white-space:nowrap}
+.mtrans .tl-pend{
+  margin-left:auto;flex-shrink:0;font-size:10.5px;color:var(--faint);
+  animation:pulse 1.4s infinite;
+}
+.mtrans .tl-row{
+  display:grid;grid-template-columns:max-content minmax(0,1fr);
+  column-gap:10px;align-items:start;margin-top:7px;
+}
+.mtrans .tl-key{
+  color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11px;
+  line-height:1.55;padding:1px 6px;border-radius:4px;margin-top:2px;
+  background:rgba(127,127,127,.10);border:1px solid var(--line);
+  white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis;
+}
+.mtrans .tl-val{color:var(--fg);min-width:0;word-break:break-word;overflow-wrap:anywhere}
+.mtrans .tl-val .md-p{margin:0 0 7px;line-height:1.72}
+.mtrans .tl-val .md-p:first-child{margin-top:0}
+.mtrans .tl-val .md-p:last-child{margin-bottom:0}
+.mtrans .tl-val .md-list{margin:0 0 7px;padding-left:20px}
+.mtrans .tl-val .md-list:last-child{margin-bottom:0}
+.mtrans .tl-val .md-list li{margin:2px 0;line-height:1.66}
+.mtrans .tl-val .md-list li::marker{color:var(--accent);font-weight:600}
+.mtrans .tl-val .md-h{margin:10px 0 5px;font-size:13.5px;font-weight:700;line-height:1.4}
+.mtrans .tl-val .md-h:first-child{margin-top:0}
+.mtrans .tl-val .md-quote{
+  margin:0 0 7px;padding:2px 0 2px 9px;border-left:2px solid var(--line);color:var(--dim);
+}
+.mtrans .tl-val .md-code{margin:0 0 7px}
+.mtrans .tl-val .md-code-cap{font-size:10.5px;color:var(--faint);font-family:ui-monospace,Consolas,monospace;margin-bottom:2px}
+.mtrans .tl-val .code-block{margin:0;padding:8px 10px;font-size:12.5px;line-height:1.6}
+.mtrans .tl-val .md-table{overflow-x:auto;margin:0 0 7px}
+.mtrans .tl-val .md-table table{border-collapse:collapse;font-size:12.5px}
+.mtrans .tl-val .md-table th,.mtrans .tl-val .md-table td{border:1px solid var(--line);padding:4px 8px;text-align:left}
+.mtrans .tl-val .md-hr{border:0;border-top:1px solid var(--line);margin:8px 0}
+.mtrans .tl-val .inline-code{
+  font-family:ui-monospace,Consolas,monospace;padding:1px 5px;border-radius:4px;
+  background:var(--code-bg);font-weight:500;
+}
+.mtrans .tl-plain{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dim)}
+.mtrans .tl-jsonwrap{margin-top:8px}
+.mtrans .tl-jsonwrap summary{
+  cursor:pointer;color:var(--faint);font-size:11px;list-style:none;user-select:none;
+  display:inline-flex;align-items:center;gap:4px;
+}
+.mtrans .tl-jsonwrap summary::-webkit-details-marker{display:none}
+.mtrans .tl-jsonwrap summary::before{content:"\25b8";font-size:10px;transition:transform .12s}
+.mtrans .tl-jsonwrap[open] summary::before{transform:rotate(90deg)}
+.mtrans .tl-jsonwrap summary:hover{color:var(--dim)}
+.mtrans .tl-json{
+  margin:6px 0 0;padding:8px 10px;border-radius:6px;background:var(--code-bg);
+  font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.55;
+  white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dim);
+}
 .mtrans .tl-ok{color:#3fb950}
 .mtrans .tl-bad{color:#f85149}
-.mtrans .tl-empty{color:var(--faint);font-style:italic}
 .mtrans .tl-step{
   color:var(--faint);font-size:11px;margin-top:9px;
   border-top:1px dashed var(--line);padding-top:7px;
@@ -7962,10 +8027,9 @@ function translateModelOutput(raw){
   }
   var txt = String(raw);
 
-  // 没有「→」就是没调工具，可能是模型在说人话
+  // 没有「→」就是没调工具，可能是模型在说人话：照样按 Markdown 排版
   if (txt.indexOf('\u2192') < 0){
-    return '<div class="tl"><span class="tl-key">模型在说：</span></div>' +
-           '<div class="tl"><span class="tl-val">' + esc(txt.replace(/\s+/g, ' ').substring(0, 800)) + '</span></div>';
+    return textCardHtml(txt);
   }
 
   // 按「→ 工具名 」切段。工具名是字母数字下划线
@@ -7978,6 +8042,9 @@ function translateModelOutput(raw){
   if (marks.length === 0){ return '<div class="tl tl-empty">读不出模型在干什么</div>'; }
 
   var out = [];
+  // 第一个「→」前面模型自己说/想的正文，也要翻译出来（以前整段丢掉了）
+  var pre = txt.substring(0, marks[0].start).trim();
+  if (pre){ out.push(textCardHtml(pre)); }
   for (var i=0;i<marks.length;i++){
     var cur = marks[i];
     var bodyEnd = (i + 1 < marks.length) ? marks[i + 1].start : txt.length;
@@ -7987,42 +8054,156 @@ function translateModelOutput(raw){
   return out.join('');
 }
 
+/* 模型自己说的一段话（没调工具）-> 卡片，按 Markdown 渲染 */
+function textCardHtml(s){
+  var t = String(s || '');
+  if (t.length > 4000){ t = t.substring(0, 4000) + '\n\n\u2026\uff08\u592a\u957f\uff0c\u5148\u770b\u524d 4000 \u5b57\uff09'; }
+  return '<div class="tl"><div class="tl-call">' +
+    '<div class="tl-call-head"><span class="tl-tool">text</span>' +
+    '<span class="tl-name">\u6a21\u578b\u5728\u8bf4</span></div>' +
+    '<div class="tl-val" style="margin-top:7px">' + fmtMsg(t) + '</div>' +
+    '</div></div>';
+}
+
+/* 把 JSON 里转义过的字符还原（流式输出常常还没有闭合引号） */
+function jsonUnescapePartial(s){
+  return String(s).replace(/\\(u[0-9a-fA-F]{4}|["\\\/bfnrt])/g, function(_, e){
+    if (e.charAt(0) === 'u'){ return String.fromCharCode(parseInt(e.slice(1), 16)); }
+    if (e === 'n') return '\n';
+    if (e === 't') return '\t';
+    if (e === 'r') return '\r';
+    if (e === 'b') return '\b';
+    if (e === 'f') return '\f';
+    return e;
+  });
+}
+
+/* 半截 JSON 也能抠出字段：流式输出时不用干等 "} 才看得懂 */
+function scanArgs(s){
+  var out = [], i = 0, n = s.length;
+  while (i < n){
+    var q = s.indexOf('"', i);
+    if (q < 0) break;
+    var j = q + 1;
+    while (j < n && s.charAt(j) !== '"'){ if (s.charAt(j) === '\\') j++; j++; }
+    if (j >= n) break;
+    var key = s.substring(q + 1, j);
+    var k = j + 1;
+    while (k < n && /\s/.test(s.charAt(k))) k++;
+    if (s.charAt(k) !== ':'){ i = j + 1; continue; }
+    k++;
+    while (k < n && /\s/.test(s.charAt(k))) k++;
+    var c = s.charAt(k), p, depth, closed, ch;
+    if (c === '"'){
+      p = k + 1; closed = false;
+      while (p < n){
+        ch = s.charAt(p);
+        if (ch === '\\'){ p += 2; continue; }
+        if (ch === '"'){ closed = true; break; }
+        p++;
+      }
+      out.push({ k: key, v: jsonUnescapePartial(s.substring(k + 1, closed ? p : n)), raw: false, open: !closed });
+      i = closed ? p + 1 : n;
+      if (!closed) break;
+    } else if (c === '{' || c === '['){
+      depth = 0; closed = false; p = k;
+      for (; p < n; p++){
+        ch = s.charAt(p);
+        if (closed){ if (ch === '\\') p++; else if (ch === '"') closed = false; }
+        else if (ch === '"') closed = true;
+        else if (ch === '{' || ch === '[') depth++;
+        else if (ch === '}' || ch === ']'){ depth--; if (depth === 0){ p++; break; } }
+      }
+      var rawv = s.substring(k, p);
+      out.push({ k: key, v: rawv, raw: true, open: p >= n && depth > 0 });
+      i = p;
+    } else {
+      p = k;
+      while (p < n && s.charAt(p) !== ',' && s.charAt(p) !== '}' && s.charAt(p) !== '\n') p++;
+      out.push({ k: key, v: s.substring(k, p).trim(), raw: true, open: false });
+      i = p;
+    }
+    while (i < n && s.charAt(i) !== ',' && s.charAt(i) !== '}') i++;
+    if (i < n) i++;
+  }
+  return out;
+}
+
+/* 参数值 -> HTML：文字走 Markdown，对象/数组走代码块 */
+function argValHtml(v, isRaw){
+  if (v === null || v === undefined || v === '') return '<span class="tl-plain">\uff08\u7a7a\uff09</span>';
+  if (typeof v === 'object'){
+    return '<pre class="tl-json" style="margin:0;max-height:160px">' + esc(JSON.stringify(v, null, 2)) + '</pre>';
+  }
+  var s = String(v);
+  if (isRaw){
+    if (s.charAt(0) === '{' || s.charAt(0) === '['){
+      return '<pre class="tl-json" style="margin:0;max-height:160px">' + esc(s) + '</pre>';
+    }
+    return '<span class="tl-plain">' + esc(s) + '</span>';
+  }
+  if (s.length > 4000){ s = s.substring(0, 4000) + '\n\n\u2026\uff08\u592a\u957f\uff0c\u5148\u770b\u524d 4000 \u5b57\uff09'; }
+  return fmtMsg(s);
+}
+
 /* 单个工具调用 -> HTML */
 function oneCallHtml(name, body, idx, total){
   var out = [];
-  out.push('<div class="tl-call">');
-  out.push('<div class="tl-call-head"><span class="tl-idx">' + idx + '</span>' +
-           '<span class="tl-tool">' + esc(name) + '</span>' +
-           '<span class="tl-name">' + esc(toolLabel(name)) + '</span></div>');
-
-  // 把 body 当 JSON 解析；解不了就当没说完了
+  body = String(body || '');
   var obj = tryParseJson(body);
   if (!obj){
     var lb = body.lastIndexOf('}');
     if (lb > 0){ obj = tryParseJson(body.substring(0, lb + 1)); }
   }
+  var isObj = !!(obj && typeof obj === 'object' && !Array.isArray(obj));
+  var fields = [], pending = false, note = '';
+  var trimmed = body.trim();
 
-  if (obj && typeof obj === 'object'){
+  if (isObj){
     var keys = Object.keys(obj);
-    if (keys.length === 0){
-      out.push('<div class="tl-row"><span class="tl-key">（没有参数）</span></div>');
-    }
-    for (var j=0;j<keys.length && j<10;j++){
-      var k = keys[j];
-      var v = obj[k];
-      var shown = (v && typeof v === 'object') ? JSON.stringify(v) : String(v);
-      if (shown.length > 300){ shown = shown.substring(0, 300) + '\u2026'; }
-      out.push('<div class="tl-row"><span class="tl-key">' + esc(k) + '</span>' +
-               '<span class="tl-val">' + esc(shown) + '</span></div>');
-    }
-  } else if (body){
-    // 没解析出来，但有内容 —— 可能正在吐
-    var peek = body.replace(/\s+/g, ' ');
-    if (peek.length > 200){ peek = peek.substring(0, 200) + '\u2026'; }
-    out.push('<div class="tl-row"><span class="tl-key">正在输出</span>' +
-             '<span class="tl-val">' + esc(peek) + '</span></div>');
+    for (var j = 0; j < keys.length; j++){ fields.push({ k: keys[j], v: obj[keys[j]], raw: (obj[keys[j]] && typeof obj[keys[j]] === 'object' ? false : typeof obj[keys[j]] !== 'string') }); }
+    if (keys.length === 0) note = '\uff08\u6ca1\u6709\u53c2\u6570\uff09';
+  } else if (!trimmed){
+    pending = true; note = '\u6b63\u5728\u601d\u8003\u600e\u4e48\u8c03\u5b83\u2026';
+  } else if (trimmed.charAt(0) === '{'){
+    // 半截 JSON：边吐边解析，别把 {"answer":"... 这种原始串糊脸上
+    fields = scanArgs(trimmed);
+    for (var f = 0; f < fields.length; f++){ if (fields[f].open) pending = true; }
+    if (!pending && trimmed.charAt(trimmed.length - 1) !== '}'){ pending = true; }
+    if (!fields.length) note = '\u6b63\u5728\u5199\u53c2\u6570\u2026';
   } else {
-    out.push('<div class="tl-row"><span class="tl-key">（还没写参数）</span></div>');
+    // 不是 JSON（纯文本参数），直接当正文
+    note = '';
+  }
+
+  out.push('<div class="tl-call">');
+  out.push('<div class="tl-call-head">');
+  if (idx){ out.push('<span class="tl-idx">' + idx + '</span>'); }
+  out.push('<span class="tl-tool">' + esc(name) + '</span>' +
+           '<span class="tl-name" title="' + esc(name) + '">' + esc(toolLabel(name)) + '</span>');
+  if (pending){ out.push('<span class="tl-pend">\u8f93\u51fa\u4e2d\u2026</span>'); }
+  out.push('</div>');
+
+  if (fields.length){
+    for (var r = 0; r < fields.length && r < 12; r++){
+      var fd = fields[r];
+      out.push('<div class="tl-row"><span class="tl-key" title="' + esc(fd.k) + '">' + esc(fd.k) + '</span>' +
+               '<div class="tl-val">' + argValHtml(fd.v, fd.raw) + '</div></div>');
+    }
+  } else if (trimmed && trimmed.charAt(0) !== '{'){
+    var plain = trimmed;
+    if (plain.length > 4000){ plain = plain.substring(0, 4000) + '\n\n\u2026\uff08\u592a\u957f\uff0c\u5148\u770b\u524d 4000 \u5b57\uff09'; }
+    out.push('<div class="tl-val" style="margin-top:7px">' + fmtMsg(plain) + '</div>');
+  } else if (note){
+    out.push('<div class="tl-row"><span class="tl-key">' + esc(note) + '</span></div>');
+  }
+
+  // 结构化 JSON 放折叠里：想核对原始结构随时能点开
+  var jsonTxt = isObj ? JSON.stringify(obj, null, 2) : trimmed;
+  if (jsonTxt){
+    var jshow = jsonTxt.length > 6000 ? (jsonTxt.substring(0, 6000) + '\n\u2026') : jsonTxt;
+    out.push('<details class="tl-jsonwrap"><summary>' + (isObj ? '\u539f\u59cb JSON' : '\u539f\u59cb JSON\uff08\u8fd8\u5728\u8f93\u51fa\uff09') +
+             '</summary><pre class="tl-json">' + esc(jshow) + '</pre></details>');
   }
 
   out.push('</div>');
