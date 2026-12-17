@@ -3078,6 +3078,7 @@ header .theme-switch button{white-space:nowrap}
 /* 已用数字提亮一档，右边上限保持灰，一眼能分清「用了多少 / 总共多少」 */
 .ctx-total-head b{color:var(--fg)}
 .ctx-total-head .ctx-lim{color:var(--dim);font-weight:500}
+.ctx-meta{font-size:11px;color:var(--dim);margin-top:6px;line-height:1.5}
 
 /* ⑥ 侧栏收起态：只留标题一行
    只压高度不够 —— 子元素自带的 margin（比如 .gauge 的 12px）不算在高里，
@@ -4385,6 +4386,7 @@ header #btnHist:hover,header #btnSettings:hover{
         <div class="gauge-label"><span>剩余可用</span><span id="gFree">—</span></div>
         <div class="gauge-bar"><div class="gauge-fill" id="gbFree" style="width:0%"></div></div>
       </div>
+      <div class="ctx-meta" id="ctxMeta"></div>
     </div>
 
     <div class="side-block" data-key="workspace">
@@ -4612,7 +4614,8 @@ header #btnHist:hover,header #btnSettings:hover{
   </div>
   <div class="sys-body">
     <div class="sys-tit">上下文</div>
-    <div class="sys-row"><span>总容量</span><span id="sysCtx">—</span></div>
+    <div class="sys-row"><span>窗口上限</span><span id="sysCtx">—</span></div>
+    <div class="sys-row"><span>输入预算</span><span id="sysCtxBudget">—</span></div>
     <div class="sys-row"><span>提示词</span><span id="sysPrompt">—</span></div>
     <div class="sys-row"><span>对话历史</span><span id="sysHistory">—</span></div>
     <div class="sys-row"><span>工具定义</span><span id="sysTools">—</span></div>
@@ -6960,6 +6963,17 @@ function renderSystem(sys, st){
   var used = hasReal ? (st.ctxUsed || (pt + th + tt)) : pt;
   var free = Math.max(0, per - used);
   var pct = per > 0 ? Math.min(100, used / per * 100) : 0;
+  // 口径说明：窗口上限（真实 n_ctx） ≠ 输入预算（扣掉输出预留和校准余量后的 per）
+  var realTotal = (hasReal && st.ctxReal) ? st.ctxReal : (sys.contextReal || sys.contextPerSlot || sys.contextLimit || per);
+  var meta = $('ctxMeta');
+  if (meta){
+    if (hasReal) {
+      var reserve = Math.max(0, realTotal - per);
+      meta.textContent = '窗口上限 ' + Math.round(realTotal).toLocaleString() + ' tok = 输入预算 ' + Math.round(per).toLocaleString() + ' + 输出预留/校准余量 ' + Math.round(reserve).toLocaleString() + ' tok';
+    } else {
+      meta.textContent = '窗口上限约 ' + Math.round(realTotal).toLocaleString() + ' tok；任务开始后显示真实输入预算';
+    }
+  }
 
   // 四段细分：提示词 / 对话历史 / 工具定义 / 剩余
   $('gPrompt').textContent = fmtNum(pt) + ' tok';
@@ -8565,7 +8579,7 @@ function openSettings(){
     '</div>');
 
     out += group('运行参数', '影响速度、上下文和单次任务上限', '<div class="set-grid">' +
-      field('context','总上下文',{kind:'number',min:1024,max:32768,step:512,restart:true}) +
+      field('context','总上下文（窗口）',{kind:'number',min:1024,max:32768,step:512,restart:true,help:'模型窗口上限。llama 会按 256 对齐：填 7200 实际生效 7168，建议直接填 256 的倍数。输入预算 = 窗口 - 输出预留 - 校准余量，精确数值看「上下文占用」面板。'}) +
       field('threads','CPU 线程（0=自动）',{kind:'number',min:0,max:32,step:1,restart:true}) +
       field('maxTokens','单步输出上限',{kind:'number',min:100,max:4000,step:10,restart:true}) +
       field('maxSteps','最多步数',{kind:'number',min:5,max:100,step:1}) +
@@ -8970,7 +8984,10 @@ function refreshSys(){
                      : ((st && typeof st.toolTokens === 'number') ? st.toolTokens : (sys.toolTokens || 0));
     var used = hasReal ? (st.ctxUsed || (pt + th + tt)) : pt;
     var free = Math.max(0, per - used);
-    $('sysCtx').textContent = per + ' tok';
+    var realTotal = (hasReal && st.ctxReal) ? st.ctxReal : (sys.contextReal || sys.contextPerSlot || sys.contextLimit || per);
+    $('sysCtx').textContent = Math.round(realTotal) + ' tok';
+    var sb2 = $('sysCtxBudget');
+    if (sb2) sb2.textContent = Math.round(per) + ' tok';
     $('sysPrompt').textContent = fmtTok(pt) + ' tok';
     var hs = $('sysHistory');
     if (hs) hs.textContent = hasReal ? (fmtTok(th) + ' tok') : '等任务开始后算';
