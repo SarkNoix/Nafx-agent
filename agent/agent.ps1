@@ -3991,9 +3991,12 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # steps 一直是 0 —— 面板上除了一张任务卡什么都没有，看着像挂了。
         # 它其实在说「任务不明确，请说明要做什么」，只是从没进过会话流。
         if ($noToolCount -eq 1 -and ([string]$res.content).Trim()) {
-            $bcSay = ([string]$res.content -replace '\s+', ' ').Trim()
-            if ($bcSay.Length -gt 100) { $bcSay = $bcSay.Substring(0, 100) + '…' }
-Add-SessionNote -Text $bcSay -Kind 'say'
+            # 原来压成一行再砍到 100 字：模型把计划/思路用文字说出来时，
+            # 面板上那条「进度」列到一半就一个「…」，看着就是输出不全。
+            # 现在保留换行、上限放宽到 2000 字（只防极端刷屏）。
+            $bcSay = ([string]$res.content).Trim()
+            if ($bcSay.Length -gt 2000) { $bcSay = $bcSay.Substring(0, 2000) + '…' }
+            Add-SessionNote -Text $bcSay -Kind 'say'
         }
 
         # 模型这次说的话，先累积到「当前回合」里。
