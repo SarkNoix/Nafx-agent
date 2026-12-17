@@ -4498,14 +4498,14 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # 打回去之后模型反而不会答了，连着两次空转、最后被截断，答得更差。
         # 所以现在要求三件事同时成立：任务短（≤34 字）、只问一件事（没有「然后/再/分别」）、
         # 明确是一句话类的要求。
+        # 只有用户明确要求「一句话/简短/只回答」时才压长度。
+        # 以前按任务字数/「多少」猜「一句话任务」，把「看一下 C 盘和 E 盘各自还剩多少空间，
+        # 说清楚哪个最紧张」这种多事实问题也当成一句结论，75 字正确答案被打回，
+        # 模型压成 30 字反而丢掉「C 盘最紧张」的结论。多问/比较/各自/和与都不压。
         $isOpenAnswer = ($TaskText -match '介绍|说说|讲讲|聊聊|解释|自我介绍|你是谁')
-        $oneShotAsk = (-not $isOpenAnswer) -and (($TaskText.Trim().Length -le 34) -and
-                      (-not ($TaskText -match '然后|，再|；再|分别|同时|两个|以及|并且')) -and
-                      ($TaskText -match '告诉我|一句话|写一句话|几行|多少|是谁|是什么|叫什么|哪个')) -or
-                      # 极短的任务（十几个字）本身就是一行活：「创建 a.txt 写入 hello」
-                      # 实测答案写了 63 字，白扣长度分
-                      (-not $isOpenAnswer -and $TaskText.Trim().Length -le 20 -and
-                       -not ($TaskText -match '报告|总结|说明|列|详细|分析'))
+        $asksBrief = ($TaskText -match '一句话|简短|简述|几个字|只回答|只写|别解释|不要解释|只给结论')
+        $multiFact = ($TaskText -match '然后|，再|；再|分别|各自|各个|同时|两个|以及|并且|还有|说清楚|比较|对比|和|与')
+        $oneShotAsk = $asksBrief -and (-not $isOpenAnswer) -and (-not $multiFact)
         if ($oneShotAsk -and $script:lenNudge -lt 1 -and $answer.Trim().Length -gt 40) {
             $script:lenNudge = 1
             Write-Log ("  [太啰嗦] 答案 " + $answer.Trim().Length + " 字，题目只要一句结论，打回让它压缩")
