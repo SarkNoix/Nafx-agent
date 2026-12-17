@@ -136,10 +136,10 @@
         "某字段求和：skill(sum_field -Path data\\x.jsonl -Field amount)",
         "或者直接查字段（自动给求和/平均/最值）：skill(json_query -Path data\\x.jsonl -Pattern amount)",
         "算日期（几天后是几号、还有几天）：date_calc(21) 或 date_calc(2026-12-25) —— 别用 run_cmd 硬算",
-    "按某字段分组计数（每个客户各有几笔）：run_ps1 写十来行就够 —— $g=@{}; Get-Content data\\orders.jsonl | % { $o=$_|ConvertFrom-Json; $g[$o.customer]++ }; $g.GetEnumerator() | % { \"$($_.Key): $($_.Value)\" } | Set-Content report.txt",
-    "分组计数更短的一条（直接出「名字: 数量」）：Get-Content data\\orders.jsonl | % { ($_ | ConvertFrom-Json).customer } | Group-Object | % { \"$($_.Name): $($_.Count)\" } | Set-Content report.txt",
-    "逐行解析 jsonl 要先按行切：foreach ($ln in (Get-Content data\\x.jsonl)) { $o = $ln | ConvertFrom-Json; ... } —— 把整份文件一次性 ConvertFrom-Json 会报 Invalid JSON primitive",
-    "按字段挑行（只要 status=paid 的行）：别手工抄 JSON，用 run_cmd(findstr /i \"paid\" data\\orders.jsonl) 之后原样落进文件；或者 run_ps1 的 Get-Content 过滤后 Set-Content，原行不变"
+        "按某字段分组计数（每个客户各有几笔）：run_ps1 写十来行就够 —— $g=@{}; Get-Content data\\orders.jsonl | % { $o=$_|ConvertFrom-Json; $g[$o.customer]++ }; $g.GetEnumerator() | % { \"$($_.Key): $($_.Value)\" } | Set-Content report.txt",
+        "分组计数更短的一条（直接出「名字: 数量」）：Get-Content data\\orders.jsonl | % { ($_ | ConvertFrom-Json).customer } | Group-Object | % { \"$($_.Name): $($_.Count)\" } | Set-Content report.txt",
+        "逐行解析 jsonl 要先按行切：foreach ($ln in (Get-Content data\\x.jsonl)) { $o = $ln | ConvertFrom-Json; ... } —— 把整份文件一次性 ConvertFrom-Json 会报 Invalid JSON primitive",
+        "按字段挑行（只要 status=paid 的行）：别手工抄 JSON，用 run_cmd(findstr /i \"paid\" data\\orders.jsonl) 之后原样落进文件；或者 run_ps1 的 Get-Content 过滤后 Set-Content，原行不变"
       ],
       "forbid": [
         "没跑工具就直接报数字",
@@ -605,6 +605,71 @@
       "example": "任务：写计算器\n→ write_file(calc.ps1): param($a,$b,$op); switch($op){ \"+\"{$a+$b} \"/\"{$a/$b} default{\"不支持的运算符\"} }\n→ run_ps1(calc.ps1, \"-a 12 -b 3 -op +\") ← 用真参数\n→ 输出 15 才算对"
     },
     {
+      "id": "sort_by_ext",
+      "name": "按扩展名分到子目录 / 重名不覆盖",
+      "match": [
+        "按扩展名",
+        "扩展名分",
+        "分到子目录",
+        "分到对应",
+        "按扩展名分到子目录",
+        "按扩展名归类",
+        "按类型分到",
+        "重名",
+        "不要覆盖",
+        "不覆盖",
+        "子目录"
+      ],
+      "goal": "用现成技能 sort_by_ext 一次性把文件按扩展名分进子目录，重名自动改名不覆盖，最终报出真实移动数量",
+      "tools": [
+        "skill",
+        "plan",
+        "think",
+        "list_dir",
+        "find_files",
+        "move_path",
+        "make_dir",
+        "note",
+        "finish"
+      ],
+      "suggest_tools": [
+        "skill(command=\"sort_by_ext -Path .\")  先预览",
+        "skill(command=\"sort_by_ext -Path . -Apply\")  预览没问题后真移动"
+      ],
+      "cheatsheet": [
+        "按扩展名分子目录：skill(command=\"sort_by_ext -Path .\") 预览 → skill(command=\"sort_by_ext -Path . -Apply\") 执行",
+        "指定目录：把 -Path . 换成任务给的目录，例如 -Path workspace",
+        "要连子目录一起整理就加 -Recurse",
+        "重名不覆盖：脚本自动把新文件改成 name_1.ext / name_2.ext"
+      ],
+      "forbid": [
+        "不许用 run_cmd 逐个 mkdir 或自己拼 move 命令",
+        "不许自己写脚本或循环一个个 move_path——有现成技能就用技能",
+        "只跑预览不加 -Apply 就说到完成",
+        "把文件名当目录名（data.zip 不能当目录）",
+        "覆盖同名文件",
+        "命令报错或没移动却说已完成"
+      ],
+      "steps": [
+        {
+          "n": 1,
+          "do": "直接调技能预览：skill(command=\"sort_by_ext -Path .\")，路径用任务指定的目录",
+          "need": "输出里看到每个扩展名目录和文件数"
+        },
+        {
+          "n": 2,
+          "do": "预览没问题就加 -Apply 真移动：skill(command=\"sort_by_ext -Path . -Apply\")",
+          "need": "输出里出现「完成：移动 N 个」且 N 大于 0"
+        },
+        {
+          "n": 3,
+          "do": "finish 报出每个子目录挪了几个、重名改名几个",
+          "need": "数字来自技能输出，不编"
+        }
+      ],
+      "example": "任务：把 workspace 里的文件按扩展名分到子目录，重名的不要覆盖\n→ skill(command=\"sort_by_ext -Path workspace\")\n→ skill(command=\"sort_by_ext -Path workspace -Apply\")\n→ finish(answer=\"移动 180 个：txt/ 35、ps1/ 7…；重名改名 2 个\")"
+    },
+    {
       "id": "organize",
       "tools": [
         "plan",
@@ -682,6 +747,7 @@
         "找大文件：skill(find_large -Path . -MinMB 10)",
         "批量改名：skill(batch_rename -Path test -AddPrefix bak_)",
         "按日期归档：skill(archive_by_date -Path downloads -Apply)",
+        "按扩展名分到子目录（重名不覆盖）：skill(sort_by_ext -Path workspace -Apply)",
         "其余：dedupe_lines(重复行去重) / compare_files(比较两文件) / merge_files(合并) / clean_empty_dirs(清空目录)"
       ],
       "forbid": [

@@ -367,6 +367,25 @@
       "example": "skill(command=\"json_query -Path data/orders.jsonl -Pattern amount\")"
     },
     {
+      "name": "sort_by_ext",
+      "title": "按扩展名分到子目录",
+      "desc": "按扩展名把文件分到对应子目录（txt/ps1/json…），重名自动改名不覆盖；默认只预览，加 -Apply 才移动",
+      "triggers": [
+        "按扩展名",
+        "扩展名分",
+        "分到子目录",
+        "子目录",
+        "重名",
+        "不要覆盖",
+        "按扩展名归类",
+        "按类型分",
+        "分类整理",
+        "整理文件"
+      ],
+      "params": "-Path <目录，默认当前目录> -Apply 〔必加才真移动〕 [-Recurse 连子目录一起]",
+      "example": "skill(command=\"sort_by_ext -Path workspace -Apply\")"
+    },
+    {
       "name": "archive_by_type",
       "title": "按类型归类",
       "desc": "按扩展名归类到 脚本/配置/日志等子目录，-Apply 才真移动",
