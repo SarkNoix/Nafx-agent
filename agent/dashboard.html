@@ -5644,14 +5644,18 @@ function msgBubble(m, idx){
   //   kind=think  —— 推理、计划、自己跟自己确认。灰、小、虚线框，最弱。
   //   kind=say    —— 进度播报（note 工具）。中等：左边一道彩色竖条，
   //                  一眼看出「这是过程，不是结论」。
+  //   kind=interim —— finish(final=false) 的中途汇报；同样按过程气泡显示，
+  //                   永不和最终答案合并，所有 finish 都始终可见。
   //   没标 kind   —— 最终答案（finish）。正常气泡，最强。
   var kind = String(m.kind || '');
   var isThink = (role === 'assistant' && kind === 'think');
+  var isInterim = (role === 'assistant' && kind === 'interim');
   var isNote  = (role === 'assistant' && kind === 'say');
   var cls = 'msg ' + role + (m.ok === false ? ' fail' : '') +
-            (isThink ? ' thinking' : '') + (isNote ? ' noteb' : '');
+            (isThink ? ' thinking' : '') + ((isNote || isInterim) ? ' noteb' : '') +
+            (isInterim ? ' interim' : '');
   var who = (role === 'user') ? '你'
-          : (isThink ? 'Nafx 在想' : (isNote ? 'Nafx · 进度' : 'Nafx'));
+          : (isThink ? 'Nafx 在想' : (isInterim ? 'Nafx · 中途汇报' : (isNote ? 'Nafx · 进度' : 'Nafx')));
   var files = (m.files && m.files.length) ? ('<div class="files">涉及：' + esc(m.files.join('、')) + '</div>') : '';
   var content = String(m.content || '');
   if (m.ok === false) content = friendlyFail(content);
@@ -5705,7 +5709,7 @@ function toolIcon(n){
 /* 工具名 → 人话短语：让用户看懂模型干了什么，而不是认工具名。
    映射不到的回落到工具原名。arg 是各工具最主要的一个参数
    （命令 / 路径），直接拼在短语后面。 */
-function toolPhrase(tool, arg){
+function toolPhrase(tool, arg, step){
   var t = String(tool || '');
   switch (t){
     case 'think':       return '思考';
@@ -5725,7 +5729,9 @@ function toolPhrase(tool, arg){
     case 'pdf_read':                        return '读取了 PDF';
     case 'notify':                          return '提醒了你';
     case 'answer':                          return '回答你';
-    case 'finish':                          return '完成任务';
+    case 'finish':
+      if (step && step.final === false) return '中途汇报（未结束）';
+      return '完成任务';
     default: return t || '?';
   }
 }
@@ -5811,7 +5817,7 @@ function stepHtml(s, thinkMode){
   var bad = (s.ok === false);
   var tool = String(s.tool || '?');
   var arg = String(s.arg || '');
-  var phrase = toolPhrase(tool, arg);
+  var phrase = toolPhrase(tool, arg, s);
   var nKey = String(s.n || 0);
   // 用户手动收起过的步骤：重建 DOM 后照样保持收起（不然一轮播报/新步骤就弹回来）
   var stepClosed = !!(window.__stepClosed && window.__stepClosed[nKey]);
@@ -5865,17 +5871,24 @@ function stepHtml(s, thinkMode){
     '</div></div>';
 
   // ③ 返回了什么
+  // finish 步骤把自己的内容也摊出来：阶段汇报、被打回的 finish、最终交卷，每一条都能看见。
   var body = '';
+  if (tool === 'finish' && s.note){
+    var nt = String(s.note);
+    if (nt.length > 1400) nt = nt.substring(0,1400) + '…';
+    body += '<span class="label">' + (s.final === false ? '未结束的 finish' : '交卷内容') + '</span>' +
+            '<pre class="step-obs">' + esc(nt) + '</pre>';
+  }
   if (s.obs){
     var o = String(s.obs);
     if (o.length > 1400) o = o.substring(0,1400) + '…';
-    body = '<span class="label' + (bad?' err':'') + '">' + (bad?'出错了':'返回') + '</span>' +
-           '<pre class="step-obs' + (bad?' bad':'') + '">' + esc(o) + '</pre>';
-  } else if (tool === 'think'){
+    body += '<span class="label' + (bad?' err':'') + '">' + (bad ? (tool === 'finish' ? '未采用' : '出错了') : '返回') + '</span>' +
+            '<pre class="step-obs' + (bad?' bad':'') + '">' + esc(o) + '</pre>';
+  } else if (!body && tool === 'think'){
     // think 步骤本来就没有工具输出 —— 内容已经在上面「想法」块里了。
     // 再写「这一步没有输出」会让人以为出问题了。
     body = '';
-  } else {
+  } else if (!body){
     body = '<span class="label">返回</span><span class="step-empty">（这一步没有输出）</span>';
   }
   var obs = body ? ('<div class="step-obs-wrap' + (bad?' bad':'') + '">' + body + '</div>') : '';
@@ -6765,7 +6778,7 @@ function renderCmdBar(st){
     var arg = String(s.arg || '');
     if (arg.length > 42) arg = arg.substring(0,42) + '…';
     var tool = String(s.tool || '?');
-    var label = toolPhrase(tool, arg) + (arg ? ' ' + arg : '');
+    var label = toolPhrase(tool, arg, s) + (arg ? ' ' + arg : '');
     html += '<div class="cmdchip' + (bad ? ' bad' : '') + '" ' +
       'data-copy="' + esc(label).split('"').join('&quot;') + '" ' +
       'title="' + esc(label) + '（点击复制）">' +
@@ -8586,7 +8599,7 @@ function histDetail(h){
     var s = steps[i], ok = (s.ok !== false);
     out += '<div class="hstep"><span class="step-n">' + (s.n||'') + '</span> ' +
       '<span class="step-tool' + (ok?'':' bad') + '" title="工具 ' + esc(s.tool||'') + '">' +
-      '<span class="ti">' + toolIcon(s.tool) + '</span>' + esc(toolPhrase(s.tool, s.arg)) + '</span> ' +
+      '<span class="ti">' + toolIcon(s.tool) + '</span>' + esc(toolPhrase(s.tool, s.arg, s)) + '</span> ' +
       '<span class="step-arg">' + esc(s.arg) + '</span>';
     if (s.think) out += '<div class="step-think">' + esc(s.think) + '</div>';
     if (s.note){
