@@ -1,4 +1,4 @@
-# 换模型：列出可用模型，选一个写进配置并重启服务
+﻿# 换模型：列出可用模型，选一个写进配置并重启服务
 # 支持 models 目录里的，也支持手动输入任意路径的 .gguf
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path

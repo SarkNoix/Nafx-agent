@@ -97,7 +97,7 @@ README 三行：用途、`.\daily.ps1 -Entry "..."`、`.\daily.ps1 -List`。
 $total = (Get-Content x.jsonl -Encoding UTF8 | ForEach-Object { ($_ | ConvertFrom-Json).amount } | Measure-Object -Sum).Sum
 ```
 
-数条数最快：`run_cmd(command="find /c /v "" x.jsonl")`。
+数条数：`run_ps(command="(Get-Content x.jsonl).Count")`（`find /c` 只按 CRLF 数行，纯 LF 文件会数错）。
 
 ## 文件类型与运行
 

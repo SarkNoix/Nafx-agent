@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 #  本地 AI 智能体 · 工具实现
 #  所有文件操作被限制在 $AiRoot 目录内（沙箱）
 # ============================================================
@@ -55,6 +55,13 @@ try {
     $gitMod = Join-Path $script:ToolDir 'git.ps1'
     if (Test-Path -LiteralPath $gitMod) { . $gitMod; $script:GitReady = $true }
 } catch { $script:GitReady = $false }
+
+# 子智能体工具（父智能体开/管理子智能体，上下文上限 4K token）
+$script:SubagentReady = $false
+try {
+    $subagentMod = Join-Path $script:ToolDir 'subagent.ps1'
+    if (Test-Path -LiteralPath $subagentMod) { . $subagentMod; $script:SubagentReady = $true }
+} catch { $script:SubagentReady = $false }
 
 function Get-ActionPathField {
     # 4B 经常把路径塞错字段：该放 path 的写进 command/content，path 留空，
@@ -3598,6 +3605,13 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                 return ('已拆成 ' + $lines.Count + ' 片，会按顺序排在当前任务之后跑：' + "`n" +
                         (($lines | ForEach-Object { '  · ' + $_ }) -join "`n") +
                         "`n现在用 say 说一句「任务较大，已拆成 N 片依次执行」，然后调 finish 结束这一片（拆解）。")
+            }
+
+            'subagent' {
+                # 子智能体：父智能体管理并下令（start / order / status / list / stop / close）。
+                # 上下文上限 4096 token，内存不够就拒绝，规矩都在 subagent.ps1 里。
+                if (-not $script:SubagentReady) { throw '子智能体模块 subagent.ps1 没加载成功。' }
+                return (Invoke-SubagentTool -Action $Action)
             }
 
             default {

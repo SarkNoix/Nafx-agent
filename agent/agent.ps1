@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 #  Nafx · 本地 AI 智能体
 #  模型：Qwen3-4B（llama.cpp 本地推理）
 #  用标准 function calling 调工具，能读写文件、跑 cmd/ps1、上网查
@@ -1061,6 +1061,8 @@ function Get-ExtraToolsByTask {
     if ($TaskText -match '第.{1,4}行') { $need += 'set_line'; $need += 'replace_in_file' }
     if ($TaskText -match '删除|删掉|清理掉|移除') { $need += 'delete_path' }
     if ($TaskText -match '新建.{0,4}(目录|文件夹)|建.{0,4}(目录|文件夹)|mkdir') { $need += 'make_dir' }
+    # 子智能体：任务里点名要「子智能体/分身/subagent」才给这个工具
+    if ($TaskText -match '子智能体|子agent|subagent|sub-agent|分身|子助手|子代理') { $need += 'subagent' }
     # Git：只给工具，不替用户做决定
     if ($TaskText -match '(?i)git|提交|暂存|commit|diff|版本|仓库|push|pull|分支|clone') { $need += 'git' }
     # 不会/不确定/最新/官方用法：先联网，别凭记忆

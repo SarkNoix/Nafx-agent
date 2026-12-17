@@ -1,4 +1,4 @@
-﻿[
+[
   {
     "type": "function",
     "function": {
@@ -27,7 +27,7 @@
     "type": "function",
     "function": {
       "name": "read_file",
-      "description": "读整个文件的内容。只看某几行用 read_lines，找关键词用 grep_file；一次看多个文件/要看文件类型用 file_editor(action=\"view\")。",
+      "description": "读文件内容：小文件给全文，较大的文件只给开头（约 550 字符）。只看某几行用 read_lines，找关键词用 grep_file；一次看多个文件/要看文件类型用 file_editor(action=\"view\")。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -492,7 +492,7 @@
     "type": "function",
     "function": {
       "name": "write_script",
-      "description": "写 .ps1 脚本并立刻运行，一次调用拿到输出。**参数要在 command 里传**，脚本有 param() 时漏了 command 会跑出空结果。",
+      "description": "写 .ps1 脚本；没有 param() 时写完立刻运行，一次调用拿到输出。**参数要在 command 里传**；脚本有 param() 且 command 为空时只写不跑，下一步用 run_ps1 带参数运行。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -824,6 +824,10 @@
           "command": {
             "type": "string",
             "description": "要找的关键词"
+          },
+          "find": {
+            "type": "string",
+            "description": "path 是目录时按通配符缩范围，如 *.ps1，默认 *"
           },
           "content": {
             "type": "string",
@@ -1695,6 +1699,36 @@
         "required": [
           "tasks"
         ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "subagent",
+      "description": "子智能体：新建/管理若干个独立上下文的子智能体，给它们下令、查状态、停用、关闭。子智能体只会思考和回答，不能动手（没有工具）。每个子智能体上下文最多 4096 token，且只能开当前内存装得下的数量。适合把独立的子任务（分析、起草、评审、总结）派给它。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["start", "order", "status", "list", "stop", "close"],
+            "description": "start 新建（可同时带 message 下第一条指令）；order 给已有子智能体下令并等它回复；status 看某个的状态；list 看全部；stop 停用（可恢复）；close 关闭并删除。"
+          },
+          "name": {
+            "type": "string",
+            "description": "子智能体的名字，如 researcher。除 list 外都要填。"
+          },
+          "role": {
+            "type": "string",
+            "description": "start 时给它的职责/人设，一句话，如「你是代码审查员，只挑毛病」。"
+          },
+          "message": {
+            "type": "string",
+            "description": "order 时给它下的指令或任务；start 时带了就先办这件事。"
+          }
+        },
+        "required": ["action"]
       }
     }
   }]

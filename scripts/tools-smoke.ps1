@@ -1,4 +1,4 @@
-# tools.ps1 冒烟回归：真调用每个工具，既看耗时，也断言结果对不对
+﻿# tools.ps1 冒烟回归：真调用每个工具，既看耗时，也断言结果对不对
 # 用法：pwsh -NoProfile -File scripts\tools-smoke.ps1
 # 全部通过时最后一行是 PASS，任何一项不对会列出来并以 FAIL 结尾（退出码 1）
 # 通过后会自动删掉 outputs\_smoke_* 临时目录；想留着排查就加 -Keep

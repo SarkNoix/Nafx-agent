@@ -1223,13 +1223,13 @@ textarea::placeholder{color:var(--faint)}
 
 /* ---------- 抽屉 ---------- */
 .mask{position:fixed;inset:0;background:var(--mask);opacity:0;pointer-events:none;
-  transition:.2s;z-index:40;backdrop-filter:blur(2px)}
+  transition:opacity .2s;z-index:40}
 .mask.on{opacity:1;pointer-events:auto}
 .drawer{position:fixed;top:0;right:0;height:100%;width:min(470px,92vw);
   background:var(--panel);border-left:1px solid var(--line);
   transform:translateX(100%);transition:transform .24s cubic-bezier(.4,0,.2,1);
-  z-index:50;display:flex;flex-direction:column;
-  backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur)}
+  z-index:50;display:flex;flex-direction:column}
+[data-theme="glass"] .drawer{background:rgba(46,20,70,.94)}
 .drawer.on{transform:translateX(0)}
 .drawer-head{display:flex;align-items:center;gap:10px;padding:15px 18px;
   border-bottom:1px solid var(--line);flex-shrink:0}
@@ -7942,7 +7942,14 @@ function oneCallHtml(name, body, idx, total){
 }
 var lastModelRaw = "";
 
+var mdLastRaw = null;
+var mdRaf = 0;
+// 每轮轮询都会调它：合并到一帧里跑一次，别每个 tick 都重排
 function renderModelDrawer(){
+  if (mdRaf) return;
+  mdRaf = requestAnimationFrame(function(){ mdRaf = 0; renderModelDrawerNow(); });
+}
+function renderModelDrawerNow(){
   var rawEl = $('mRaw');
   var trEl  = $('mTr');
   var dot   = $('mDot');
@@ -7952,28 +7959,38 @@ function renderModelDrawer(){
   var st = curState || {};
   var running = (st.status === "running" || st.status === "waiting");
 
-  if (rawEl.textContent !== raw){ rawEl.textContent = raw; }
-  if (raw){
-    var nearBottom = (rawEl.scrollHeight - rawEl.scrollTop - rawEl.clientHeight) < 60;
-    if (nearBottom){ rawEl.scrollTop = rawEl.scrollHeight; }
+  // 内容没变就什么都不碰：不再每轮读 scrollHeight（那次读取会强制同步布局）
+  if (raw !== mdLastRaw){
+    mdLastRaw = raw;
+    rawEl.textContent = raw;
+    if (raw){
+      var nearBottom = (rawEl.scrollHeight - rawEl.scrollTop - rawEl.clientHeight) < 60;
+      if (nearBottom){ rawEl.scrollTop = rawEl.scrollHeight; }
+    }
+    var html = translateModelOutput(raw);
+    if (trEl.getAttribute("data-h") !== html){
+      trEl.innerHTML = html;
+      trEl.setAttribute("data-h", html);
+    }
   }
 
-  var html = translateModelOutput(raw);
-  if (trEl.getAttribute("data-h") !== html){
-    trEl.innerHTML = html;
-    trEl.setAttribute("data-h", html);
+  if (dot){
+    var wantDot = "mdot" + (running ? " on" : "");
+    if (dot.className !== wantDot) dot.className = wantDot;
   }
-
-  if (dot){ dot.className = "mdot" + (running ? " on" : ""); }
 
   var rawHint = $('mRawHint');
   if (rawHint){
-    rawHint.textContent = running
+    var wantRawHint = running
       ? (raw.length ? ("\u6b63\u5728\u8f93\u51fa \u00b7 " + raw.length + " \u5b57") : "\u7b49\u6a21\u578b\u5f00\u53e3\u2026")
       : (st.status && st.status !== "idle" ? (STATUS_TEXT[st.status] || st.status) : "\u7a7a\u95f2");
+    if (rawHint.textContent !== wantRawHint) rawHint.textContent = wantRawHint;
   }
   var trHint = $('mTrHint');
-  if (trHint){ trHint.textContent = raw ? "\u767d\u8bdd\u7ffb\u8bd1" : "\u6682\u65e0\u5185\u5bb9"; }
+  if (trHint){
+    var wantTrHint = raw ? "\u767d\u8bdd\u7ffb\u8bd1" : "\u6682\u65e0\u5185\u5bb9";
+    if (trHint.textContent !== wantTrHint) trHint.textContent = wantTrHint;
+  }
 }
 
 $('mask').onclick = closeDrawers;

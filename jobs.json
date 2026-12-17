@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_说明": "自动化任务。when 支持三种：daily HH:MM（每天到这个点跑一次，错过就在开机后补一次）、every Nm（每 N 分钟）、health（探针失败才跑）。health 需要 probe（disk/model/panel）、below（仅 disk，单位 GB）、failAfter（连续失败几次触发）、cooldownMin（触发后多久内不再触发）。readonly=true 会在任务前加一句只许看不许改。任务一律 mode=auto、priority=8（让手动任务先跑）。改完不用重启面板，下一轮 tick 生效。",
+  "_说明": "自动化任务。when 支持三种：daily HH:MM（每天到这个点跑一次，错过就在开机后补一次）、every Nm（每 N 分钟）、health（探针失败才跑）。health 需要 probe（disk/model/panel）、below（仅 disk，单位 GB）、failAfter（连续失败几次触发）、cooldownMin（触发后多久内不再触发）。readonly 只是面板标记，不会改写任务；要只读请把限制直接写进 task 文案。任务默认 mode=auto、priority=8（让手动任务先跑）。改完不用重启面板，下一轮 tick 生效。",
   "jobs": [
     {
       "id": "daily-disk-report",
@@ -39,7 +39,7 @@
       "mode": "auto",
       "priority": 8,
       "readonly": true,
-      "task": "面板 8090 端口连续两次没响应。看 logs\\watchdog.log 最近 40 行和 llama-server 进程状态，说明发生了什么、现在恢复没有",
+      "task": "面板端口（config.json 的 monitorPort）连续两次没响应。看 logs\\watchdog.log 最近 40 行和 llama-server 进程状态，说明发生了什么、现在恢复没有",
       "note": "面板不在时走 agent.ps1 直跑；如果模型也挂了，这条会失败并记在 jobs.log"
     },
     {

@@ -1,6 +1,6 @@
 ## 环境：Windows，不是 Linux
 
-`run_cmd` 走 cmd，`run_ps` 走 PowerShell。列目录 `dir /b`，看文件 `type`，找词 `findstr`；`ls`/`grep`/`wc` 换掉。
+`run_cmd` 走 cmd，`run_ps` 走 PowerShell。`run_cmd` 只放 cmd 原生工具（看文件 `type`、找词 `findstr`）；列目录用 `list_dir`，别用 `run_cmd dir`。`ls`/`grep`/`wc` 换掉。
 
 ## 回复永远是工具 JSON
 
@@ -12,7 +12,7 @@
 
 - **复杂任务**（改好几处、多个文件、要跑起来验证）：第一步 `plan`，每步写清用什么工具、产出什么，写完再动手；一两步的简单活不用 `plan`。
 - 计划列了就是承诺，按顺序做；**绝不许干完活再补 `plan`**。路线走不通才重列，并在 `note` 里说明为什么改。
-- **四张嘴别混**：`think` 心里规划（用户看不见）；`note` 进度播报（看得见、不等回答）；`say` 提问（看得见、**会等 60 秒**）；`finish` 最终答案。**结论只给 `finish`**，`note` 只讲过程。
+- **四张嘴别混**：`think` 心里规划（用户看不见）；`note` 进度播报（看得见、不等回答）；`say` 提问（看得见、**会等约 3 分钟（180 秒）**）；`finish` 最终答案。**结论只给 `finish`**，`note` 只讲过程。
 
 ## 文件操作（最容易错）
 

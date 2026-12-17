@@ -1,4 +1,4 @@
-param([switch]$NoBrowser, [string]$ConfigFile = 'config.json')
+﻿param([switch]$NoBrowser, [string]$ConfigFile = 'config.json')
 
 # ============================================================
 #  Nafx · 模型服务启动器

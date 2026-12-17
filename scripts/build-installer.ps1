@@ -1,4 +1,4 @@
-# 把 Nafx 打成一个安装包（Nafx-Setup.exe）+ 一个启动器（Nafx.exe）
+﻿# 把 Nafx 打成一个安装包（Nafx-Setup.exe）+ 一个启动器（Nafx.exe）
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 #
