@@ -4267,6 +4267,20 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         if (-not $answer.Trim() -and $script:PendingSpeech.Trim()) {
             $answer = $script:PendingSpeech.Trim()
         }
+        # 兜底：小模型偶尔把 finish 参数写成残缺 JSON / key=value（如 {"answer=\"...\",final":true}），
+        # ConvertFrom-Json 失败后 answer 为空，最后只剩兜底摘要「搞定。」。这里从原始参数里救回。
+        $rawArgsForFinish = [string]$call.arguments
+        if (-not $answer.Trim()) {
+            $mSalv = [regex]::Match($rawArgsForFinish, 'answer\\*"?\s*[:=]\s*\\*"([\s\S]*?)\\*"\s*,\s*final')
+            if ($mSalv.Success) {
+                $salv = $mSalv.Groups[1].Value
+                try { $salv = [regex]::Unescape($salv) } catch { }
+                if ($salv.Trim()) {
+                    $answer = $salv.Trim()
+                    Write-Log ("  [参数兜底] finish 参数不是合法 JSON，已从原文救回 answer（" + $answer.Length + " 字）")
+                }
+            }
+        }
         $answer = Repair-AnswerTail $answer
 
         # final 参数：false=还没结束的中途汇报，true/缺省=正式交卷。
@@ -4279,6 +4293,10 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             if ($propNames -contains 'final') { $finalRaw = [string]$argsObj.final }
             elseif ($propNames -contains 'done') { $finalRaw = [string]$argsObj.done }
             elseif ($propNames -contains 'finished') { $finalRaw = [string]$argsObj.finished }
+        }
+        if (-not $finalRaw) {
+            $mFin = [regex]::Match($rawArgsForFinish, 'final\\?"?\s*[:=]\s*(true|false)')
+            if ($mFin.Success) { $finalRaw = $mFin.Groups[1].Value }
         }
         if ($finalRaw -match '^(?i:false|0|no|n|continue|unfinished|中途|未结束|还没结束|否)$') { $isFinalFinish = $false }
         Write-Log ("  [答复] " + $answer.Trim().Length + " 字 · final=" + $isFinalFinish)
