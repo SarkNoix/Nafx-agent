@@ -3213,6 +3213,8 @@ $script:hedgeNudge = 0
 $script:failNudge = 0
 # finish 时「把自己当聊天机器人、说无法执行/让用户手动跑」的打回次数。限 2 次。
 $script:chatNudge = 0
+# finish 时「还没做完就交卷播报计划」的打回次数（应该用 note 报进度继续做）。限 2 次。
+$script:planFinishNudge = 0
 # finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
 # 实测 85 字的答复去回答「几行」这种问题，光字数就扣掉 1/3 分）。
 $script:lenNudge = 0
@@ -4298,6 +4300,22 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "没有就 list_dir/find_files 看清楚，再用 write_script + run_ps1 或 move_path/write_file 直接操作。" +
                 "不要贴代码让用户自己跑；拿到真实结果后再 finish。"
             $history += @{ role = 'user'; content = $histMsg }
+            continue
+        }
+
+        # ---- 收尾前查：还没做完就拿 finish 播报计划 ----
+        # 实测模型把 finish 当聊天回复：列完「执行计划」1.2.3.4 就交卷结束，
+        # 真正该做的 move_path 一个都没调。finish 是交卷，不是进度播报；
+        # 还要继续做必须用 note 报进度，然后马上调下一个工具。
+        $planFinishPat = '我将(采用|使用|开始|继续|执行|进行|手动|按照|通过)|接下来我(将|会|要)|下一步我(将|会|要)|执行计划|尚未(开始|执行|完成|移动)|还没有?(开始|执行|完成|移动|做)|计划如下|操作步骤如下|下面(我将|我来)'
+        if ($answer -match $planFinishPat -and $script:planFinishNudge -lt 2) {
+            $script:planFinishNudge = [int]$script:planFinishNudge + 1
+            Write-Log ("  [拿 finish 当进度播报] 答案还是计划/下一步，不是最终结果，打回")
+            $history += @{ role = 'user'; content = (
+                "finish 是交卷结束任务，一调这条任务就停了，不是用来播报计划的！" +
+                "你还要继续做，就不能 finish —— 改用 note(text=`"下一步：...`") 告诉用户进度，" +
+                "然后立刻调用真实工具继续做（有流程模板就照模板里的 skill 命令，如 sort_by_ext -Apply；没有就 list_dir/read_file/write_script/run_ps1/move_path）。" +
+                "全部做完、拿到真实结果后才 finish。" ) }
             continue
         }
 

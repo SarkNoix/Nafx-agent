@@ -620,7 +620,7 @@
         "不覆盖",
         "子目录"
       ],
-      "goal": "用现成技能 sort_by_ext 一次性把文件按扩展名分进子目录，重名自动改名不覆盖，最终报出真实移动数量",
+      "goal": "用现成技能 sort_by_ext 按扩展名把文件分进子目录，重名自动改名不覆盖",
       "tools": [
         "skill",
         "plan",
@@ -632,42 +632,35 @@
         "note",
         "finish"
       ],
-      "suggest_tools": [
-        "skill(command=\"sort_by_ext -Path .\")  先预览",
-        "skill(command=\"sort_by_ext -Path . -Apply\")  预览没问题后真移动"
-      ],
+      "suggest_tools": [],
       "cheatsheet": [
-        "按扩展名分子目录：skill(command=\"sort_by_ext -Path .\") 预览 → skill(command=\"sort_by_ext -Path . -Apply\") 执行",
-        "指定目录：把 -Path . 换成任务给的目录，例如 -Path workspace",
-        "要连子目录一起整理就加 -Recurse",
-        "重名不覆盖：脚本自动把新文件改成 name_1.ext / name_2.ext"
+        "skill(command=\"sort_by_ext -Path .\") 预览",
+        "skill(command=\"sort_by_ext -Path . -Apply\") 真移动（路径换任务给的目录）",
+        "连子目录一起加 -Recurse；重名自动改 name_1.ext 不覆盖"
       ],
       "forbid": [
-        "不许用 run_cmd 逐个 mkdir 或自己拼 move 命令",
-        "不许自己写脚本或循环一个个 move_path——有现成技能就用技能",
-        "只跑预览不加 -Apply 就说到完成",
-        "把文件名当目录名（data.zip 不能当目录）",
-        "覆盖同名文件",
-        "命令报错或没移动却说已完成"
+        "用 run_cmd 自己拼 mkdir/move 循环",
+        "只跑预览不加 -Apply 就说完",
+        "覆盖同名文件"
       ],
       "steps": [
         {
           "n": 1,
-          "do": "直接调技能预览：skill(command=\"sort_by_ext -Path .\")，路径用任务指定的目录",
-          "need": "输出里看到每个扩展名目录和文件数"
+          "do": "调技能预览：skill(command=\"sort_by_ext -Path .\")",
+          "need": "看到扩展名目录和文件数"
         },
         {
           "n": 2,
-          "do": "预览没问题就加 -Apply 真移动：skill(command=\"sort_by_ext -Path . -Apply\")",
-          "need": "输出里出现「完成：移动 N 个」且 N 大于 0"
+          "do": "加 -Apply 执行：skill(command=\"sort_by_ext -Path . -Apply\")",
+          "need": "输出「完成：移动 N 个」"
         },
         {
           "n": 3,
-          "do": "finish 报出每个子目录挪了几个、重名改名几个",
-          "need": "数字来自技能输出，不编"
+          "do": "finish 报每个目录几个、重名改名几个",
+          "need": "数字来自技能输出"
         }
       ],
-      "example": "任务：把 workspace 里的文件按扩展名分到子目录，重名的不要覆盖\n→ skill(command=\"sort_by_ext -Path workspace\")\n→ skill(command=\"sort_by_ext -Path workspace -Apply\")\n→ finish(answer=\"移动 180 个：txt/ 35、ps1/ 7…；重名改名 2 个\")"
+      "example": "skill(sort_by_ext -Path workspace) → skill(sort_by_ext -Path workspace -Apply) → finish"
     },
     {
       "id": "organize",

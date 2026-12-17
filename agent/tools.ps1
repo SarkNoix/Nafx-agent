@@ -2977,11 +2977,17 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
                             }
                             if ($score -gt $bestScore) { $bestScore = $score; $best = $sk }
                         }
-                        if ($bestScore -ge 5) { $hit = $best }
+                        # 阈值从 5 提到 8：实测模型编了个 organize_files，
+                        # 只因为名字里都带 files 就被硬套到 compare_files，
+                        # 跑出一个莫名其妙的「文件不存在」再也不会用技能。
+                        if ($bestScore -ge 8) { $hit = $best }
                     }                }
                 if (-not $hit) {
-                    $names = ($all | ForEach-Object { $_.name }) -join '、'
-                    throw "没有这个技能：$name。现有：$names。用 skill(command=`"list`") 看全部。"
+                    $hint = ''
+                    if ($arg -match '(?i)扩展名|extension|ext\b|子目录|subdir|sort|归档|归类') {
+                        $hint = ' 按扩展名分到子目录请用：skill(command="sort_by_ext -Path . -Apply")。'
+                    }
+                    throw "没有这个技能：$name（别自己编技能名）。$hint 先 skill(command=`"list`") 看准确名字。"
                 }
                 if ($hit.name -ne $name -and $name -notlike "*$($hit.name)*") {
                     Write-Host ("  [skill] '$name' 没精确匹配，改用 '$($hit.name)'（$($hit.title)）") -ForegroundColor DarkGray
