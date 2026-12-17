@@ -4252,6 +4252,106 @@ header #btnHist:hover,header #btnSettings:hover{
 .bg-pid,.bg-mem{font-size:10.5px;color:var(--faint)}
 .bg-kill{margin-left:auto}
 .bg-cmd{font-size:11px;color:var(--faint);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ============================================================
+   第二十轮 · 面板 UI 收口（2026-12-18）
+   ------------------------------------------------------------
+   ① 顶栏右侧收成一个 .h-nav 容器：桌面照旧一行，窄屏时可以
+      整条横向滚动，不再把「历史/设置」挤出画面。
+   ② 侧栏标题竖线降成中性色，只给自主模式和悬停态留蓝色，
+      去掉满屏蓝短线的重复感。
+   ③ 卡片悬停不再整块上浮，减少抖动，只留边框和轻阴影。
+   ④ 手机窄屏：输入框 / 附件按钮 / 发送键不再被挤出屏幕，
+      模式提示和长文字自动让位，系统按钮不与顶栏打架。
+   ============================================================ */
+.h-nav{display:flex;align-items:center;gap:11px;min-width:0}
+.side h3::before{
+  width:2px;height:10px;background:var(--line2);opacity:1;
+  transition:background .18s ease,opacity .18s ease;
+}
+.side-block:hover h3::before,
+.side-block[data-key="auto"] h3::before{background:var(--accent);opacity:.78}
+.side-block:hover{transform:none}
+
+.center,.thread,.composer,.msg,.msg .wrap{min-width:0}
+.thread{overflow-x:hidden}
+.msg .bubble{overflow-wrap:anywhere}
+
+@media(max-width:1280px){
+  header{height:auto;min-height:54px;flex-wrap:wrap;padding:7px 12px;row-gap:6px}
+  .h-nav{flex:1 1 420px;flex-wrap:wrap;justify-content:flex-end;gap:6px 8px}
+}
+@media(max-width:1180px){
+  .side{width:250px}
+  .thread{padding-left:16px;padding-right:16px}
+  .msg .wrap{max-width:88%}
+}
+@media(max-width:900px){
+  html[data-theme="su"] .thread,html[data-theme="mo"] .thread{padding-left:14px;padding-right:14px}
+  .thread{padding:14px}
+  .msg .wrap{max-width:94%}
+  .composer-inner{flex-wrap:nowrap;width:100%;max-width:none;gap:8px}
+  .composer-inner textarea{flex:1 1 0;width:0;min-width:0;min-height:44px}
+  .composer-inner .fa-btn,.composer-inner .reason-btn{width:44px;height:44px;flex:0 0 44px}
+  .composer-inner #send{width:44px;min-width:44px;height:44px;flex:0 0 44px;padding:0;border-radius:13px}
+  .composer-inner #send .send-txt{display:none}
+  .mode-row,.composer .hint,.cmdbar,.model-warn{max-width:none}
+  .mode-hint{display:none}
+}
+@media(max-width:760px){
+  body{overflow-x:hidden}
+  header{
+    display:flex;flex-wrap:wrap;height:auto;min-height:0;
+    padding:8px 10px 6px;gap:7px 8px;align-items:center;
+  }
+  .hbar{display:none}
+  .brand{flex:0 0 auto;font-size:14px}
+  #hLat{flex:0 0 auto;padding:3px 6px;gap:4px;font-size:10px}
+  #hLat > span:first-of-type{display:none}
+  .hbar-live{
+    flex:1 1 0;min-width:0;justify-content:flex-end;
+    overflow:hidden;white-space:nowrap;
+    padding:4px 8px;font-size:10px;gap:5px;
+  }
+  .hbar-live .hl-label,.hbar-live .hl-ico{display:none}
+  .spacer{display:none}
+  .h-nav{
+    order:9;flex:1 0 100%;flex-wrap:nowrap;justify-content:flex-start;
+    gap:6px;min-width:0;padding:1px 0 2px;
+    overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;
+  }
+  .h-nav::-webkit-scrollbar{display:none}
+  .h-nav > *{flex:0 0 auto}
+  .h-nav .theme-switch{order:99;height:30px;margin-left:2px;padding:3px;gap:4px}
+  .h-nav .theme-switch::before{display:none}
+  .h-nav .side-toggle,.h-nav .side-collapse{
+    width:30px;height:30px;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  header #btnModel,header #btnQueue,header #btnSubagent,
+  header #btnJobs,header #btnHist,header #btnSettings{
+    height:30px;padding:0 9px;font-size:12px;border-radius:8px;
+  }
+  .composer{padding:10px 10px calc(8px + env(safe-area-inset-bottom))}
+  .composer .mode-row{margin-bottom:8px;padding:0;gap:6px}
+  .mode-btn{padding:4px 11px;font-size:11.5px}
+  .composer-inner{gap:6px}
+  .composer-inner .fa-btn,.composer-inner .reason-btn{
+    width:40px;height:40px;flex-basis:40px;border-radius:11px;
+  }
+  .composer-inner #send{
+    width:40px;min-width:40px;height:40px;flex-basis:40px;border-radius:11px;
+  }
+  .composer textarea{min-height:40px;padding:10px 11px;font-size:13.5px}
+  .composer .hint{display:none}
+  .cmdbar{gap:5px;padding:2px 0 6px}
+  .cmdchip,.mode-btn{white-space:nowrap}
+  #sysBtn{top:96px;right:10px;width:32px;height:32px}
+  #sysPanel{top:136px;right:10px;width:calc(100vw - 20px);max-height:calc(100vh - 150px)}
+  .msg .wrap{max-width:97%}
+  .msg .bubble{padding:9px 11px;font-size:13.5px}
+}
 </style>
 </head>
 <body>
@@ -4293,21 +4393,23 @@ header #btnHist:hover,header #btnSettings:hover{
     <span class="hl-bar" id="hlBar"></span>
   </div>
   <div class="spacer"></div>
-  <button id="btnSide" class="ghost side-toggle" title="展开侧栏">☰</button>
-  <button id="btnDrawer" class="ghost side-collapse" title="收起 / 展开侧边栏">‹</button>
-  <div class="theme-switch">
-    <button data-theme-btn="light" title="浅色：最朴素的白底">浅色</button>
-    <button data-theme-btn="dark" title="深色：基础深色">深色</button>
-    <button data-theme-btn="glass" title="液态玻璃：半透明毛玻璃">玻璃</button>
-  <button data-theme-btn="su" title="素：浅色，平铺消息、无气泡">素</button>
-  <button data-theme-btn="mo" title="墨：深色，同素墨布局">墨</button>
+  <div class="h-nav">
+    <button id="btnSide" class="ghost side-toggle" title="展开侧栏">☰</button>
+    <button id="btnDrawer" class="ghost side-collapse" title="收起 / 展开侧边栏">‹</button>
+    <div class="theme-switch">
+      <button data-theme-btn="light" title="浅色：最朴素的白底">浅色</button>
+      <button data-theme-btn="dark" title="深色：基础深色">深色</button>
+      <button data-theme-btn="glass" title="液态玻璃：半透明毛玻璃">玻璃</button>
+      <button data-theme-btn="su" title="素：浅色，平铺消息、无气泡">素</button>
+      <button data-theme-btn="mo" title="墨：深色，同素墨布局">墨</button>
+    </div>
+    <button id="btnModel" class="ghost">模型</button>
+    <button id="btnQueue" class="ghost">队列</button>
+    <button id="btnSubagent" class="ghost">子智能体</button>
+    <button id="btnJobs" class="ghost">自动化</button>
+    <button id="btnHist" class="ghost">历史</button>
+    <button id="btnSettings" class="ghost">设置</button>
   </div>
-  <button id="btnModel" class="ghost">模型</button>
-  <button id="btnQueue" class="ghost">队列</button>
-  <button id="btnSubagent" class="ghost">子智能体</button>
-  <button id="btnJobs" class="ghost">自动化</button>
-  <button id="btnHist" class="ghost">历史</button>
-  <button id="btnSettings" class="ghost">设置</button>
 </header>
 
 <div class="live-pop" id="livePop">
