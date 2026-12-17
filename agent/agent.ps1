@@ -3211,6 +3211,8 @@ $script:webNudge = 0
 $script:hedgeNudge = 0
 # finish 时「脚本跑挂了还说验证通过」的打回次数。限 2 次。
 $script:failNudge = 0
+# finish 时「把自己当聊天机器人、说无法执行/让用户手动跑」的打回次数。限 2 次。
+$script:chatNudge = 0
 # finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
 # 实测 85 字的答复去回答「几行」这种问题，光字数就扣掉 1/3 分）。
 $script:lenNudge = 0
@@ -4280,6 +4282,25 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             continue
         }
 
+        # ---- 收尾前查：是不是把自己当聊天机器人，推脱说「环境限制/无法执行」 ----
+        # 实测 02:18 那条「按扩展名分到子目录」：建了几个空目录后，finish 交了一大段
+        # 「由于环境限制和工具的交互限制，我无法在当前环境中执行…请手动运行以下 PowerShell」，
+        # 语气完全像个聊天助手 —— 明明手里有 write_file/move_path/skill 这些真工具。
+        # 判据：任务是要动手的（不是纯问答），答案却在说做不了/让用户自己跑。
+        $chatRefusePat = '环境限制|工具的交互限制|无法在当前环境|无法在当前.*执行|我无法(为您|帮你|直接)?.*(执行|完成|移动|重命名|操作|处理)|不能直接(执行|移动|操作)|请.{0,8}(手动|自行|自己).{0,10}(运行|执行|操作|处理)|建议.{0,8}(您|你).{0,10}(运行|使用|手动|编写)|最可靠的方法.{0,10}(是|就是).{0,10}(写|编写).{0,8}(脚本|批处理)|需要你.{0,6}(自己|手动).{0,6}(运行|执行)'
+        $isActionTask = ($intent -eq 'operate' -or $TaskText -match '把|帮我|整理|移动|归|分到|分到子目录|创建|新建|改写|写入|删除|运行|执行|下载|解压|压缩|安装')
+        if ($isActionTask -and $answer -match $chatRefusePat -and $script:chatNudge -lt 2) {
+            $script:chatNudge = [int]$script:chatNudge + 1
+            Write-Log ("  [当自己是chat] 答复在说「环境限制/无法执行/请手动跑」，打回让它真的动手")
+            $histMsg = "停下！你不是聊天机器人，你是运行在用户电脑上的 Nafx Agent，有真实工具能读写文件、移动文件、运行命令。" +
+                "「环境限制 / 无法执行 / 请你自己运行」这种话是错的 —— 任务不需要用户动手。" +
+                "现在立刻用工具真的做：有流程模板或现成技能就调 skill(command=`"...`")（例如归类用 skill(command=`"sort_by_ext -Path . -Apply`")）；" +
+                "没有就 list_dir/find_files 看清楚，再用 write_script + run_ps1 或 move_path/write_file 直接操作。" +
+                "不要贴代码让用户自己跑；拿到真实结果后再 finish。"
+            $history += @{ role = 'user'; content = $histMsg }
+            continue
+        }
+
         # ---- 收尾前查：脚本明明跑挂了，答案还在说「验证通过」 ----
         # 实测「写个计算器 calc.ps1 并跑 12+3 测试」：脚本第 20 行语法错误，
         # 两次运行退出码 1，finish 里却写「测试结果 15，脚本已成功编写并验证通过」。
@@ -4598,18 +4619,25 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # 判据：任务含 归类/整理/分类/移动/归档，但整趟没有一次 move_path / copy_path，
         # 而且它用的工具只有"查看类"（list_dir/read_file/find_files）——
         # 说明它只是看了看就说完了。打回去让它真的动手。
-        $isOrganizeTask = ($TaskText -match '归类|整理|分类|移动|挪|归档|分门别类')
+        $isOrganizeTask = ($TaskText -match '归类|整理|分类|移动|挪|归档|分门别类|按扩展名|按类型|分到.{0,6}(子目录|目录)|子目录')
+        # 必须是真挪了东西：旧判据把 run_cmd 也算「动过」，结果模型只跑了个 mkdir 建空目录
+        # 就被当成已完成（02:18 那条 187 个文件一个没动的翻车）。现在只认 move_path/copy_path、
+        # 带 -Apply 的技能、run_ps1（归档脚本），或 run_cmd 里真的含 move/ren 的命令。
         $didMove = (@($state.steps | Where-Object {
-            [string]$_.tool -in @('move_path', 'copy_path', 'write_script', 'run_ps1', 'run_cmd')
+            $stTool = [string]$_.tool
+            $stArg  = [string]$_.arg
+            ($stTool -in @('move_path', 'copy_path', 'run_ps1')) -or
+            ($stTool -eq 'skill' -and $stArg -match '(?i)-Apply') -or
+            ($stTool -eq 'run_cmd' -and $stArg -match '(?i)\b(move|move-item|ren|rename-item|mv|robocopy)\b')
         }).Count -gt 0)
         if ($isOrganizeTask -and -not $didMove -and $script:organizeNudge -lt 2) {
             $script:organizeNudge = [int]$script:organizeNudge + 1
             Write-Log ("  [没归类] 任务是归类/整理，但一趟下来没移动过任何文件，打回重来")
             $history += @{ role = 'user'; content = (
-                "这个任务是要把文件**真的挪进对应目录**，不是只确认目录存不存在。" +
-                "你到现在一次 move_path / copy_path 都没做过 —— " +
-                "「目录已存在，无需新建」不等于做完了，文件还在原地。" +
-                "现在用 move_path 把文件一个个挪进对应目录；不确定放哪个就问，但别停下来说完了。") }
+                "这个任务是要把文件**真的挪进对应目录**，不是只确认目录存不存在，也不是建几个空目录就完了。" +
+                "你到现在没有真的移动过文件 —— 「目录已存在，无需新建」不等于做完了，文件还在原地。" +
+                "有现成技能就直接用（归类用 skill(command=`"sort_by_ext -Path . -Apply`")）；没有就用 move_path 把文件一个个挪进对应目录。" +
+                "别贴脚本让用户自己跑，你现在就做完。") }
             continue
         }
 
