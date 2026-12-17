@@ -4621,8 +4621,9 @@ header #btnHist:hover,header #btnSettings:hover{
     <div class="sys-tit">上下文</div>
     <div class="sys-row"><span>总容量</span><span id="sysCtx">—</span></div>
     <div class="sys-row"><span>提示词</span><span id="sysPrompt">—</span></div>
+    <div class="sys-row"><span>对话历史</span><span id="sysHistory">—</span></div>
     <div class="sys-row"><span>工具定义</span><span id="sysTools">—</span></div>
-    <div class="sys-row"><span>对话可用</span><span id="sysFree">—</span></div>
+    <div class="sys-row"><span>剩余可用</span><span id="sysFree">—</span></div>
     <div class="sys-bar"><i id="sysBar" style="width:0%"></i></div>
 
     <div class="sys-tit">本次任务</div>
@@ -9003,17 +9004,24 @@ function refreshSys(){
 
   // 上下文
   if (sys){
-    var per = sys.contextPerSlot || 1;
-    var pt = sys.promptTokens || 0;
-    // 优先用 state 里的真实值（只算实际发出去的那几个工具），
-    // 不能用 sys.toolTokens——那是全部 50 个的大小，会让人以为上下文快满了。
-    var tt = (st && typeof st.toolTokens === 'number') ? st.toolTokens : (sys.toolTokens || 0);
-    var free = Math.max(0, per - pt - tt);
+    // 和模型抽屉「上下文占用」统一口径：任务跑起来后优先用 agent 上报的真实值，
+    // 没跑任务时才退回静态估算（提示词）并注明其余项等任务开始后才有数。
+    var hasReal = !!(st && typeof st.ctxUsed === 'number' && st.ctxUsed > 0);
+    var per = hasReal ? (st.ctxLimit || st.ctxReal || sys.contextPerSlot || 1)
+                      : (sys.contextPerSlot || sys.contextLimit || 1);
+    var pt = hasReal ? (st.ctxPrompt || 0) : (sys.promptTokens || 0);
+    var th = hasReal ? (st.ctxHistory || 0) : 0;
+    var tt = hasReal ? (st.ctxTools || 0)
+                     : ((st && typeof st.toolTokens === 'number') ? st.toolTokens : (sys.toolTokens || 0));
+    var used = hasReal ? (st.ctxUsed || (pt + th + tt)) : pt;
+    var free = Math.max(0, per - used);
     $('sysCtx').textContent = per + ' tok';
     $('sysPrompt').textContent = fmtTok(pt) + ' tok';
+    var hs = $('sysHistory');
+    if (hs) hs.textContent = hasReal ? (fmtTok(th) + ' tok') : '等任务开始后算';
     $('sysTools').textContent = fmtTok(tt) + ' tok';
-    $('sysFree').textContent = fmtTok(free) + ' tok';
-    var pct = Math.min(100, (pt + tt) / per * 100);
+    $('sysFree').textContent = hasReal ? (fmtTok(free) + ' tok') : '等任务开始后算';
+    var pct = Math.min(100, used / per * 100);
     var bar = $('sysBar');
     bar.style.width = pct + '%';
     bar.className = pct > 85 ? 'warn' : '';
