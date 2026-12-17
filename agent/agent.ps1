@@ -3223,7 +3223,10 @@ $script:errThinkNudge = 0
 $script:webNudge = 0
 # finish 时「交的是预告不是结果」的打回次数。限 2 次：
 # 实测小模型会 finish(answer="请稍候，我将执行文件读取操作…")，任务标完成但啥也没干。
-$script:hedgeNudge = 0# finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
+$script:hedgeNudge = 0
+# finish 时「脚本跑挂了还说验证通过」的打回次数。限 2 次。
+$script:failNudge = 0
+# finish 时「答案啰嗦」的打回次数。只给 1 次（问一句答一段是 4B 的老毛病，
 # 实测 85 字的答复去回答「几行」这种问题，光字数就扣掉 1/3 分）。
 $script:lenNudge = 0
 # finish 时「用 find /c 数行数、但数字和文件真实行数对不上」的打回次数。只给 1 次。
@@ -4290,6 +4293,51 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 "finish 一调任务就结束了，没人会等你「稍候」。能用工具就直接用：看文件用 read_file/read_lines/run_cmd，" +
                 "查进程用 run_ps/run_cmd，查端口用 net_ports。现在就调用工具拿到真实结果，再把实际看到的东西写进 finish(answer=...)。" ) }
             continue
+        }
+
+        # ---- 收尾前查：脚本明明跑挂了，答案还在说「验证通过」 ----
+        # 实测「写个计算器 calc.ps1 并跑 12+3 测试」：脚本第 20 行语法错误，
+        # 两次运行退出码 1，finish 里却写「测试结果 15，脚本已成功编写并验证通过」。
+        # 判据：任务是「写脚本并跑/测/验证」类；最近一次执行是失败（或压根没跑过），
+        # 而答案在宣称成功/通过 —— 打回，把真实报错摆给它看，别让它编测试结果。
+        if ($script:failNudge -lt 2) {
+            $wroteScript = @($state.steps | Where-Object {
+                [string]$_.tool -eq 'write_script' -or
+                ([string]$_.tool -in @('write_file', 'file_editor') -and ([string]$_.arg -match '\.(ps1|psm1|py|js|bat|cmd|vbs)$'))
+            }).Count -gt 0
+            $runAsk = ($TaskText -match '测试|验证|自检|自测|试运行|跑一下|跑.{0,16}(看|试试|一下|测试|验证)|运行.{0,16}(看|试|一下|测试|验证)')
+            if ($wroteScript -and $runAsk) {
+                $execSteps = @($state.steps | Where-Object {
+                    [string]$_.tool -in @('run_ps1', 'run_ps', 'run_cmd', 'run_bat', 'run_js', 'file_editor')
+                } | Where-Object {
+                    ([string]$_.tool -ne 'file_editor') -or
+                    ([string]$_.fp2 -match '^\s*(\./|\.\\|powershell|pwsh|&|cmd|python|node)') -or
+                    ([string]$_.note -match '运行|退出码')
+                })
+                $lastExec = if ($execSteps.Count -gt 0) { $execSteps[-1] } else { $null }
+                $claimsPass = ($answer -match '验证通过|测试通过|运行成功|执行成功|已成功.{0,12}(运行|验证|测试)|测试结果|结果[是为：:]\s*`?\d')
+                $execFailed = ($null -ne $lastExec -and [bool]$lastExec.ok -eq $false)
+                $neverRan = ($execSteps.Count -eq 0)
+                if (($execFailed -or $neverRan) -and $claimsPass) {
+                    $script:failNudge = [int]$script:failNudge + 1
+                    if ($execFailed) {
+                        $errTxt = [string]$lastExec.obs
+                        if ($errTxt.Length -gt 400) { $errTxt = $errTxt.Substring(0, 400) + '…' }
+                        Write-Log ("  [没跑通就交卷] " + [string]$lastExec.tool + " " + [string]$lastExec.arg + " 失败了，答案却说通过，打回")
+                        $history += @{ role = 'user'; content = (
+                            "你写的脚本刚才实际执行失败了（" + [string]$lastExec.note + "）。真实输出：`n" + $errTxt + "`n" +
+                            "但你的 finish 答案里写「测试通过 / 结果是 …」—— 这个结果是编的，不成立。" +
+                            "现在对着上面的真实报错修脚本（replace_in_file 或 write_file 都行），修完真的跑一次（run_ps1 / file_editor run），" +
+                            "看到真实输出后再 finish；如果跑出来确实不对，就如实写没通过、错在哪，别编测试结果。") }
+                        continue
+                    }
+                    Write-Log ("  [没测就交卷] 任务要求跑测试，一趟下来一次都没运行过，打回")
+                    $history += @{ role = 'user'; content = (
+                        "任务要求写完脚本跑一下测试，但你到现在一次都没真的运行过它，答案里却写了测试结果。" +
+                        "现在用 run_ps1（或 file_editor action=run）真的跑一次，把看到的真实输出写进 finish；跑挂了就先修再跑。") }
+                    continue
+                }
+            }
         }
 
         # ---- 收尾前查：任务要求「自测并确认某个结果」，答复里有没有这个结果 ----
