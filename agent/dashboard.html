@@ -5667,6 +5667,20 @@ function toggleDiffRow(el){
   if (caret) caret.textContent = hiding ? '▾' : '▴';
 }
 
+/* 思考文本的轻量 Markdown 渲染：**粗体**、`代码`、~~删除线~~、链接转成标签，
+   其余按行保留换行；列表符 * / - 换成 •，标题的 # 去掉。
+   以前整块 esc() 直接塞进去，界面上满是 ** 和反引号，看着很阴间。 */
+function thinkFmt(s){
+  var t = String(s == null ? '' : s).replace(/\r\n?/g, '\n');
+  return t.split('\n').map(function(ln){
+    if (/^\s*(```|~~~)/.test(ln)) return '';
+    var m = ln.match(/^(\s*)[*+-]\s+(.*)$/);
+    if (m) ln = m[1] + '• ' + m[2];
+    ln = ln.replace(/^(\s*)#{1,6}\s+/, '$1');
+    return inlineMd(ln);
+  }).join('\n');
+}
+
 /* thinkMode：
      undefined → 消息里的步骤，思考折叠着留（看老记录用）
      false     → 不显示思考（任务已结束，思考用完即弃）
@@ -5700,8 +5714,8 @@ function stepHtml(s, thinkMode){
       '<span class="think-meta">' + th.length + ' 字' + (s.sec ? ' · ' + fmtTime(s.sec) : '') + '</span>' +
       (long || open ? '<span class="think-more" onclick="toggleThink(this)">' + (open ? '收起' : '展开') + '</span>' : '') +
       '</div>' +
-      '<div class="think-body">' + esc(shown) + '</div>' +
-      '<div class="think-full">' + esc(th) + '</div>' +
+      '<div class="think-body">' + thinkFmt(shown) + '</div>' +
+      '<div class="think-full">' + thinkFmt(th) + '</div>' +
       '</div>';
   }
 
@@ -6037,6 +6051,24 @@ function liveBox(st){
     '<div class="ls-body"><span class="ls-txt"></span><span class="st-caret">▍</span></div>' +
     '</div>' +
     '</div>';
+}
+
+/* 任务卡（live-box）原地对账：状态/任务名真变了才换 DOM。
+   给「只追加气泡」的快路径用 —— 原来它插完气泡就直接 return，
+   任务卡还停着上一帧的 running 样子（转圈 + 「已写 N 字」一直挂着），
+   答案都出来半天了底下还在「输出中」，非得刷新页面才变成完成卡。 */
+function syncLiveBox(st){
+  var old = thread.querySelector('.live-box');
+  var h = liveBox(st);
+  var key = st ? (String(st.status || '') + '|' + String(st.task || '')) : '';
+  if (!h){ if (old && old.parentNode) old.parentNode.removeChild(old); return; }
+  if (old && old.getAttribute('data-lbk') === key) return;
+  var t = document.createElement('div');
+  t.innerHTML = h;
+  var node = t.firstChild;
+  node.setAttribute('data-lbk', key);
+  if (old) thread.replaceChild(node, old);
+  else thread.appendChild(node);
 }
 
 /* ---------- 实时进度刷新（快通道）----------
@@ -6749,6 +6781,8 @@ function renderFlow(sess, st){
       bindMsgOps();
       prevSessLen = arr.length;
       window.__sessSnap = arr.map(function(m){ return String(m.content || ''); });
+      // 答案冒出来的这一下，状态可能刚好从 running 变 done —— 任务卡也得跟着换成完成态
+      syncLiveBox(st);
       if (wasAtBottom) thread.scrollTop = thread.scrollHeight;
       return;
     }
@@ -6782,6 +6816,8 @@ function renderFlow(sess, st){
   html += askBubble();
   html += liveBox(st);
   thread.innerHTML = html;
+  var lb0 = thread.querySelector('.live-box');
+  if (lb0) lb0.setAttribute('data-lbk', (st ? String(st.status || '') + '|' + String(st.task || '') : ''));
   scrollThink();
   // streamOut 挂在 body 上，不会跟着 thread.innerHTML 被冲掉，所以这里不用重挂；
   // 挂回 #thread 的那些逻辑正是浮窗一直闪的原因。
