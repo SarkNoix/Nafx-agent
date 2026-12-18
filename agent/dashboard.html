@@ -6674,6 +6674,22 @@ function friendlyFail(text){
   return hint ? (t + '\n\n**接着怎么做**：' + hint) : t;
 }
 
+/* 模型偶尔会把协议字段原样写进 say/note/think 文本里：
+     · answer: "我无法完成……"
+     final: true
+   这些是工具调用格式，不是给用户看的进度，DSH 过程流里直接滤掉。 */
+function stripRawModelMeta(text){
+  var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+  var out = [];
+  for (var i = 0; i < lines.length; i++){
+    var t = lines[i].trim();
+    if (/^[·•]?\s*(?:answer|final|tool_calls|tool_call|finish)\s*[:：]/i.test(t)) continue;
+    if (/^[·•]?\s*"(?:answer|final)"\s*[:：]/i.test(t)) continue;
+    out.push(lines[i]);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function msgBubble(m, idx){
   var role = (m.role === 'user') ? 'user' : 'assistant';
   // 分清三种内容的视觉分量：
@@ -6705,6 +6721,7 @@ function msgBubble(m, idx){
       .replace(/[ \t]*\.\/{1,2}(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_.\/-])[ \t]*/gi, '')
       .replace(/\n{3,}/g, '\n\n');
   }
+  if (isThink || isNote || isInterim || isRejected) content = stripRawModelMeta(content);
   if (m.ok === false) content = friendlyFail(content);
   // DSH 风格的过程流：思考是一行可展开的“思考 · …”，进度播报是白字正文；
   // 旧主题继续走原来的气泡内容，不互相影响。
@@ -6729,14 +6746,15 @@ function msgBubble(m, idx){
     if (!tparts.length) tparts = [''];
     var tOut = '';
     for (var tj = 0; tj < tparts.length; tj++){
+      if (!tparts[tj]) continue;
       tOut += '<div class="dsh-think-line" onclick="toggleDshThink(this)" title="点击展开 / 收起思考">' +
         '<span class="dsh-ico">⚛</span><span class="dsh-k">思考 · </span>' +
         '<span class="dsh-v">' + esc(tparts[tj]) + '</span></div>';
     }
     dshExtra = tOut;
   } else if (isNote || isInterim || isRejected) {
-    var sayClean = content.replace(/(^|\n)[ \t]*[·•][ \t]*/g, '$1');
-    dshExtra = '<div class="dsh-say">' + fmtMsg(sayClean) + '</div>';
+    var sayClean = content.replace(/(^|\n)[ \t]*[·•][ \t]*/g, '$1').trim();
+    if (sayClean) dshExtra = '<div class="dsh-say">' + fmtMsg(sayClean) + '</div>';
   }
   var ops = '<div class="ops">' +
     '<button data-op="copy" data-i="' + idx + '">复制</button>' +
