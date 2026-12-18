@@ -935,6 +935,19 @@ main{position:relative;z-index:1;flex:1;display:flex;min-height:0}
 .live-stream .ls-txt > .ls-placeholder:last-child::after{content:"▍";display:inline-block;color:var(--accent);
   margin-left:1px;animation:blink 1s step-end infinite;font-style:normal}
 
+/* 边输出边渲染的聊天气泡：沿用正常 .msg.assistant 气泡外壳，正文渐进填充 */
+.msg.streaming .ls-txt{display:block}
+.msg.streaming .ls-seg{display:block;white-space:pre-wrap;word-break:break-word}
+.msg.streaming .ls-seg + .ls-seg{margin-top:5px}
+.msg.streaming .ls-seg.st-think{color:var(--dim);font-style:italic;font-size:12.5px;line-height:1.7}
+.msg.streaming .ls-seg.st-note{color:var(--fg)}
+.msg.streaming .ls-seg.st-answer{color:var(--fg)}
+.msg.streaming .ls-seg.st-tool{color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+.msg.streaming .ls-placeholder{color:var(--dim);font-size:12px;font-style:italic}
+.msg.streaming .ls-txt > .ls-seg:last-child::after,
+.msg.streaming .ls-txt > .ls-placeholder:last-child::after{content:"▍";display:inline-block;color:var(--accent);
+  margin-left:1px;animation:blink 1s step-end infinite;font-style:normal}
+
 .live-box{border:1px solid var(--line);border-radius:var(--radius-lg);
   background:var(--panel);margin-bottom:13px;overflow:hidden;
   backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur)}
@@ -6927,14 +6940,6 @@ function liveBox(st){
     ' · ' + fmtTime(st.elapsed) + '</span></div>' +
     '<div class="live-progress"><i style="width:' + pct + '%"></i></div>' +
     body +
-    /* 内嵌模型输出：直接长在任务卡里、任务状态栏上方，无边框无折叠，像对话一样渐进吐字。
-       文本块（think/note/answer/tool）按段渲染，由 renderStream 实时填充。 */
-    '<div class="live-stream off">' +
-    '<div class="ls-row">' +
-    '<span class="ls-label">正在思考</span>' +
-    '<span class="ls-count"></span></div>' +
-    '<div class="ls-body"><span class="ls-txt"></span></div>' +
-    '</div>' +
     liveRow +
     '</div>';
 }
@@ -7121,8 +7126,7 @@ function resetStream(){
   var el = document.getElementById('streamOut');
   // 只清文字，不清 innerHTML —— 骨架是静态的，删了整个浮窗就散了。
   if (el) { var t0 = el.querySelector('.st-txt'); if (t0) t0.textContent = ''; }
-  var il = document.querySelector('.live-stream .ls-txt');
-  if (il) il.innerHTML = '';
+  removeStreamBubble();
 }
 
 /* 任务结束后把浮层收掉。
@@ -7151,8 +7155,7 @@ function hideStreamSoon(){
     streamTag = '';
     streamBuf = '';
     streamSegs = [];
-    var il = document.querySelector('.live-stream .ls-txt');
-    if (il) il.innerHTML = '';
+    removeStreamBubble();
     // 不要把 streamSeq 清成 0：agent 的 seq 在一个任务内连续递增，
     // 清 0 之后新内容的 seq 会落在「已经收过」的区间里被去重丢掉。
     //streamSeq = 0;
@@ -7409,8 +7412,36 @@ function renderInlineStream(box, segs, placeholder){
   }
 }
 
+/* 流式气泡：模型还在说的时候就在对话区里建一个真正的 assistant 气泡，
+   内容随 token 渐进长出来；任务结束再由正式的会话消息接管，不用等结束才一次性冒出来。 */
+function ensureStreamBubble(){
+  var th = document.getElementById('thread');
+  if (!th) return null;
+  var b = th.querySelector('.msg.streaming');
+  if (!b) {
+    b = document.createElement('div');
+    b.className = 'msg assistant streaming';
+    b.innerHTML = '<div class="wrap"><div class="bubble">' +
+      '<div class="who">Nafx<span class="who-ts sb-state"> · 正在思考</span></div>' +
+      '<div class="ls-txt"></div></div></div>';
+    var lb = th.querySelector('.live-box');
+    if (lb && lb.parentNode === th) th.insertBefore(b, lb);
+    else th.appendChild(b);
+  }
+  return b;
+}
+
+function removeStreamBubble(){
+  var th = document.getElementById('thread');
+  if (!th) return;
+  var bs = th.querySelectorAll('.msg.streaming');
+  for (var i = 0; i < bs.length; i++) {
+    if (bs[i].parentNode) bs[i].parentNode.removeChild(bs[i]);
+  }
+}
+
 function renderStream(){
-  // 悬停浮窗退役（CSS 隐藏），这里仍更新它做兼容；真正展示在任务卡 .live-stream 里。
+  // 悬停浮窗退役（CSS 隐藏），这里仍更新它做兼容；真正展示在对话区的流式气泡里。
   // 有新内容进来就取消「准备收掉浮层」的定时器
   if (streamHideTimer) { clearTimeout(streamHideTimer); streamHideTimer = null; }
   var el = ensureStreamSkeleton();
@@ -7425,28 +7456,22 @@ function renderStream(){
     if (stNode.firstChild) stNode.firstChild.nodeValue = shown;
     else stNode.appendChild(document.createTextNode(shown));
   }
-  // 内嵌流：有输出（或卡住超过 20 秒）才显示；无输出时任务条本身已有等待状态
-  var ib = document.querySelector('.live-stream');
-  if (ib) {
-    var hasInline = !!(streamText || emptyText || streamTag);
-    if (hasInline) ib.classList.remove('off'); else ib.classList.add('off');
-  }
-  var inl = document.querySelector('.live-stream .ls-txt');
-  if (inl) {
-    // 已经识别到块标签但正文还没开始：显示空占位（只留闪烁光标），避免冒出「正在思考…」占位文字
-    var phText = streamTag ? '' : emptyText;
-    renderInlineStream(inl, streamSegs, phText);
-  }
   // 状态标签跟流类型走：think→正在思考，note/其他→正在汇报，answer→正在回答，tool→正在生成工具调用
   var sm = streamKindInfo(streamKind);
-  var lbl = document.querySelector('.live-stream .ls-label');
-  if (lbl && (streamText || streamTag)) {
-    if (lbl.textContent !== sm.label) lbl.textContent = sm.label;
-  }
-  var cnt = document.querySelector('.live-stream .ls-count');
-  if (cnt) {
-    var wantCnt = streamText.length > 0 ? (streamText.length + ' 字') : '';
-    if (cnt.textContent !== wantCnt) cnt.textContent = wantCnt;
+  // 流式聊天气泡：只要还在跑、有输出（含刚识别到块标记 / 卡住提示）就实时渲染
+  var isRunning = !!(curState && curState.status === 'running');
+  var hasOutput = !!(streamText || streamTag || emptyText);
+  if (!isRunning || !hasOutput) {
+    removeStreamBubble();
+  } else {
+    var bub = ensureStreamBubble();
+    if (bub) {
+      var stEl = bub.querySelector('.sb-state');
+      var wantState = ' · ' + sm.label;
+      if (stEl && stEl.textContent !== wantState) stEl.textContent = wantState;
+      var box = bub.querySelector('.ls-txt');
+      if (box) renderInlineStream(box, streamSegs, streamTag ? '' : emptyText);
+    }
   }
   // 悬停浮窗配色兼容
   var body = el && el.querySelector ? el.querySelector('.st-body') : null;
@@ -7887,6 +7912,7 @@ function renderFlow(sess, st){
       window.__sessSnap = arr.map(function(m){ return String(m.content || ''); });
       // 答案冒出来的这一下，状态可能刚好从 running 变 done —— 任务卡也得跟着换成完成态
       syncLiveBox(st);
+      if (!running) removeStreamBubble();
       if (wasAtBottom) thread.scrollTop = thread.scrollHeight;
       return;
     }
@@ -7926,6 +7952,12 @@ function renderFlow(sess, st){
   // streamOut 挂在 body 上，不会跟着 thread.innerHTML 被冲掉，所以这里不用重挂；
   // 挂回 #thread 的那些逻辑正是浮窗一直闪的原因。
   bindMsgOps();
+  if (running) {
+    // 重建把流式气泡冲掉了：立刻按已收内容补回来，不等下一轮 tick
+    renderStream();
+  } else {
+    removeStreamBubble();
+  }
   if (wasAtBottom) thread.scrollTop = thread.scrollHeight;
 }
 
