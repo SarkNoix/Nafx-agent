@@ -6415,7 +6415,10 @@ function msgBubble(m, idx){
   var content = String(m.content || '');
   if (role === 'assistant') {
     // 老会话里可能存了模型乱写的孤立闭合标记（./note、./finish），展示时兜底剥掉
-    content = content.replace(/(^|\n)[ \t]*\.\/(?:think|thinking|reason|note|answer|final|reply|finish)[ \t]*(?=\n|$)/gi, '$1');
+    content = content
+      .replace(/(^|\n)[ \t]*\.\/(?:think|thinking|reason|note|answer|final|reply|finish)[ \t]*(?=\n|$)/gi, '$1')
+      .replace(/[ \t]*\.\/(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])[ \t]*/gi, '')
+      .replace(/\n{3,}/g, '\n\n');
   }
   if (m.ok === false) content = friendlyFail(content);
   var ops = '<div class="ops">' +
