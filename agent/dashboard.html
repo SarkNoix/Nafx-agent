@@ -4364,7 +4364,7 @@ header #btnHist:hover,header #btnSettings:hover{
    ④ 其余旧功能收进侧栏「更多」，抽屉 / 配置面板统一成 DSH 纸白 / 墨黑
    只作用于 su / mo，不动 dark / light / glass。
    ============================================================ */
-.dsh-head-main,.dsh-side-head,.dsh-side-foot,.dsh-more-back,.dsh-model-pill,.dsh-ws-pick{display:none!important}
+.dsh-head-main,.dsh-side-head,.dsh-side-foot,.dsh-more-back,.dsh-model-pill,.dsh-ws-pick,.dsh-clear-btn{display:none!important}
 
 /* ---------- 色板 ---------- */
 html[data-theme="su"]{
@@ -4868,6 +4868,20 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner textarea:focus{border:none!important;box-shadow:none!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .fa-wrap,
 :is(html[data-theme="su"],html[data-theme="mo"]) .reason-wrap{order:0;align-self:center}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-clear-btn{
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  order:1;align-self:center;width:32px!important;height:32px!important;padding:0!important;
+  border-radius:50%!important;border:1px solid var(--dsh-line)!important;
+  background:transparent!important;color:var(--dsh-dim)!important;box-shadow:none!important;
+  transition:background .14s,border-color .14s,color .14s;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-clear-btn:hover{
+  background:var(--dsh-hover)!important;border-color:var(--dsh-line2)!important;color:var(--dsh-text)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-clear-btn svg{
+  width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;display:block;
+}
 :is(html[data-theme="su"],html[data-theme="mo"]) .fa-btn,
 :is(html[data-theme="su"],html[data-theme="mo"]) .reason-btn{
   width:32px!important;height:32px!important;border-radius:50%!important;
@@ -5287,6 +5301,13 @@ html[data-theme="mo"] .empty::before{
             </div>
           </div>
         </div>
+        <button class="dsh-clear-btn" id="dshClearBtn" title="清空上下文" aria-label="清空上下文" onclick="document.getElementById('btnClearChat').click()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8.5 19.5H20"/>
+            <path d="M4.2 15.2 13.5 5.9a2 2 0 0 1 2.8 0l2.6 2.6a2 2 0 0 1 0 2.8l-8.1 8.1H8.3z"/>
+            <path d="m9.7 9.7 5.6 5.6"/>
+          </svg>
+        </button>
         <span class="dsh-model-pill" id="dshModelPill">Nafx</span>
         <button class="primary" id="send" title="发送（Enter）">
           <svg class="send-ico" viewBox="0 0 24 24" aria-hidden="true">
