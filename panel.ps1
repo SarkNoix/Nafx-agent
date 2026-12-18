@@ -61,7 +61,8 @@ switch ($Action) {
     }
     'start' {
         if (Test-Up) { Write-Host "面板已在运行：$Url" -ForegroundColor Green; break }
-        Start-Process -FilePath 'powershell.exe' `
+        $psExe = if (Get-Command pwsh.exe -ErrorAction SilentlyContinue) { 'pwsh.exe' } else { 'powershell.exe' }
+        Start-Process -FilePath $psExe `
             -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'monitor.ps1') `
             -WindowStyle Hidden | Out-Null
         for ($i = 0; $i -lt 20; $i++) {
