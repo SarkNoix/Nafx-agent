@@ -915,7 +915,7 @@ main{position:relative;z-index:1;flex:1;display:flex;min-height:0}
 
 /* 内嵌模型输出：直接长在任务卡里、无边框无折叠，像正常对话一样渐进展示。
    文本块（think/note/answer）各自成段，颜色区分；有内容才显示，平时只留任务条状态。 */
-.live-stream{display:block;margin-top:8px;border:none;border-radius:0;background:transparent;overflow:visible}
+.live-stream{display:block;margin:8px 0 8px;border:none;border-radius:0;background:transparent;overflow:visible}
 .live-stream.off{display:none!important}
 .live-stream .ls-row{display:flex;align-items:center;gap:8px;padding:0 0 4px;font-size:11.5px;color:var(--dim);cursor:default;user-select:none}
 .live-stream .ls-label{flex:none;font-size:11.5px;color:var(--dim)}
@@ -6927,8 +6927,7 @@ function liveBox(st){
     ' · ' + fmtTime(st.elapsed) + '</span></div>' +
     '<div class="live-progress"><i style="width:' + pct + '%"></i></div>' +
     body +
-    liveRow +
-    /* 内嵌模型输出：直接长在任务卡里，无边框无折叠，像对话一样渐进吐字。
+    /* 内嵌模型输出：直接长在任务卡里、任务状态栏上方，无边框无折叠，像对话一样渐进吐字。
        文本块（think/note/answer/tool）按段渲染，由 renderStream 实时填充。 */
     '<div class="live-stream off">' +
     '<div class="ls-row">' +
@@ -6936,6 +6935,7 @@ function liveBox(st){
     '<span class="ls-count"></span></div>' +
     '<div class="ls-body"><span class="ls-txt"></span></div>' +
     '</div>' +
+    liveRow +
     '</div>';
 }
 
