@@ -4043,6 +4043,10 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             }
         }
         Write-Log ('  [直出文本] ' + ($tagSummary -join ' / '))
+        # 本轮文本块已经写进 session.jsonl，通知面板把实时预览收掉：
+        # 不收的话预览会和会话消息并排显示，同一段思考/播报看起来重复两遍，
+        # 要等到下一轮工具参数流才消失（表现为偶发重影）。
+        StreamPiece -Text '1' -Kind 'reset'
 
         if (-not $hasToolCallsNow) {
             if ($answerParts.Count -gt 0 -and -not $res.truncated -and -not $res.degenerate) {

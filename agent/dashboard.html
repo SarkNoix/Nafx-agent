@@ -7921,7 +7921,10 @@ function streamBlockKind(name){
    同时写入 streamSegs，任务卡里按块分段着色、渐进显示。 */
 function appendStreamVisible(kind, text){
   if (!text) return;
-  var vis = text;
+  // 把漏网的协议闭合标记清掉：模型经常用错闭合名（比如 think 块用 ./note 收尾），
+  // 实时预览不能把这串 ./note 原样显示在思考正文末尾。
+  var vis = text.replace(/\.\/(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])/gi, '');
+  if (!vis) return;
   if (kind === 'text') {
     // 块与块之间残留的换行/空白不单独成段，避免界面上多出空行
     if (!streamText) {
@@ -8032,6 +8035,8 @@ function feedStreamText(txt){
       continue;
     }
     // 块内：找闭合标记 ./name（闭合后不能紧跟名字字符，避免把 ./answers 误当 ./answer）
+    // 也认「别的已知闭合名」：模型常常 think 块写完直接用 ./note 收尾，
+    // 只认 ./think 的话会把 ./note 当正文一直留到整轮结束。
     var target = './' + streamTag;
     var low = streamBuf.toLowerCase();
     var pos = -1, from = 0;
@@ -8042,9 +8047,19 @@ function feedStreamText(txt){
       if (after >= streamBuf.length || !/[A-Za-z0-9_-]/.test(streamBuf.charAt(after))) { pos = p; break; }
       from = p + 1;
     }
+    var closeLen = target.length;
+    var reAnyClose = /\.\/(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])/gi;
+    var mClose;
+    while ((mClose = reAnyClose.exec(streamBuf))) {
+      if (pos < 0 || mClose.index < pos) {
+        pos = mClose.index;
+        closeLen = mClose[0].length;
+      }
+      break;
+    }
     if (pos >= 0) {
       if (pos > 0) appendStreamVisible(streamBlockKind(streamTag), streamBuf.substring(0, pos));
-      streamBuf = streamBuf.substring(pos + target.length);
+      streamBuf = streamBuf.substring(pos + closeLen);
       streamTag = '';
       continue;
     }
@@ -8067,6 +8082,12 @@ function feedStreamText(txt){
     var linePart = nl >= 0 ? streamBuf.substring(nl + 1) : streamBuf;
     if (/^[ \t]*\.(\/{0,2}[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*)?$/.test(linePart) && linePart.length <= 60) {
       keep = Math.max(keep, linePart.length);
+    }
+    // 尾部可能是被 token 切断的闭合标记（./no、./th 之类），先扣住别急着显示
+    var lastCloseDot = streamBuf.lastIndexOf('./');
+    if (lastCloseDot >= 0) {
+      var ctail = streamBuf.substring(lastCloseDot);
+      if (ctail.length <= 10 && /^\.\/[A-Za-z]*$/.test(ctail)) keep = Math.max(keep, ctail.length);
     }
     var emitN = streamBuf.length - keep;
     if (emitN > 0) {
@@ -8295,6 +8316,7 @@ if (now - lastPull < 150) return;
         resetStream();
       }
       if (j.items && j.items.length){
+        var resetSeen = false;
         for (var i=0;i<j.items.length;i++){
           var it = j.items[i];
           // 按 seq 去重。
@@ -8307,6 +8329,15 @@ if (now - lastPull < 150) return;
           if (s && s <= streamSeq) continue;
           var k = it.kind || 'text';
           var txt = it.text || '';
+          if (k === 'reset') {
+            // 这一轮纯文本块（think/note/answer）已经落进 session.jsonl 了，
+            // 实时预览必须收掉，否则它会和会话消息同时显示，界面看起来就是
+            // 同一段思考/播报出现两遍，直到下一轮工具参数流来了才消失。
+            resetStreamPreview();
+            streamInTool = false;
+            resetSeen = true;
+            continue;
+          }
           if (k === 'tool') {
             // 工具参数流不塞进聊天气泡（那是给任务卡看的）；只在第一次切到工具流时
             // 把上一轮预览收掉，并清掉解析状态，避免新轮次的 .//think 被当成旧块内容
@@ -8327,6 +8358,12 @@ if (now - lastPull < 150) return;
           }
         }
         renderStream();
+        if (resetSeen) {
+          // 预览收掉后立刻补拉一次会话，避免 session 慢轮询还没到导致文字短暂消失
+          fetchJson('/api/session').then(function(s0){
+            if (s0) { window.__lastSess = s0; renderFlow(s0, curState); }
+          }).catch(function(){});
+        }
       }
       // 任务已结束：把解析器里暂存的尾巴（半个标记/未闭合块）吐出来，别让最后几个字丢掉
       if (streamBuf && curState && curState.status !== 'running') {
