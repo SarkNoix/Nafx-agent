@@ -509,7 +509,9 @@ function Get-OutputTagBlocks {
         $closeM = [regex]::Match($afterOpen, '\./' + [regex]::Escape($tagType) + '(?![A-Za-z0-9_\-\u4e00-\u9fff])', 'IgnoreCase')
         $nextOpen = [regex]::Match($afterOpen, '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+')
         $closed = $false
-        if ($closeM.Success -and (-not $nextOpen.Success -or $closeM.Index -lt $nextOpen.Index)) {
+        if ($closeM.Success) {
+            # 闭合标签优先：块正文里可能会提到 `.//answer` 这类字样（比如解释协议），
+            # 不能把它当成新块开头，否则 think 会被拦腰截断、答案残缺。
             $body = $afterOpen.Substring(0, $closeM.Index)
             $pos = $bodyStart + $closeM.Index + $closeM.Length
             $closed = $true
