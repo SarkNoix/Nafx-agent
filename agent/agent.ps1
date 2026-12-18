@@ -486,6 +486,23 @@ function StreamPiece {
 # 其他 .//xxx ... ./xxx 当通用文本块。未闭合的块吃到下一个块开头/文本结尾。
 # 关键：这里只解析「完整一轮模型输出」，不会在流式看到 ./answer 时就中途掐断；
 # 模型可能说完 answer 还继续吐内容，必须等整轮 end 后再决定收尾。
+function Remove-ProtocolMetaLines {
+    # 小模型偶尔把工具调用的字段原文写进 say / finish 文本块里：
+    #   answer: "……"
+    #   final: true
+    # 这些是协议字段，不是给用户看的话；留在会话里会被面板当正文显示。
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    $keep = @()
+    foreach ($ln in ($Text -split "`r?`n")) {
+        $t = $ln.Trim()
+        if ($t -match '^(?:answer|final|reply|finish|tool_calls?|tool_call_id|function_call)\s*:\s*') { continue }
+        if ($t -match '^"(?:answer|final|reply|finish|tool_calls?|tool_call_id)"\s*:') { continue }
+        $keep += $ln
+    }
+    return (($keep -join "`n").Trim())
+}
+
 function Remove-OrphanClosingTags {
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return $Text }
@@ -3996,14 +4013,33 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                 $oneLine = ($tx -replace '\s+', ' ')
                 Write-Log ('  [直出 think] ' + $oneLine.Substring(0, [Math]::Min(80, $oneLine.Length)))
                 $tagSummary += ('think:' + $tx.Length + '字')
-            } elseif ($tt -in @('answer', 'final', 'reply')) {
-                $answerParts += $tx.Trim()
-                $tagSummary += ('answer:' + $tx.Length + '字')
+            } elseif ($tt -in @('answer', 'final', 'reply', 'finish')) {
+                $atx = $tx.Trim()
+                # 模型常把 finish 的参数字段直接写进文本块：
+                #   .//finish
+                #   answer: "最终回答"
+                #   final: true
+                # 以前 finish 落到 else 分支被当成 say 播报，原始字段全泄漏到面板。
+                $mAns = [regex]::Match($atx, '(?s)^\s*(?:answer|final|reply)\s*[:=]\s*"(.*?)"\s*(?:\r?\n\s*final\s*:\s*(?:true|false))?\s*$')
+                if ($mAns.Success) {
+                    $atx = $mAns.Groups[1].Value
+                    $atx = $atx.Replace('\"', '"').Replace('\n', "`n")
+                } elseif ($tt -eq 'finish') {
+                    $atx = [regex]::Replace($atx, '(?m)^\s*final\s*:\s*(?:true|false)\s*$', '').Trim()
+                    $atx = [regex]::Replace($atx, '^\s*(?:answer|final|reply)\s*:\s*', '').Trim().Trim('"')
+                }
+                $atx = Remove-ProtocolMetaLines $atx
+                if ($atx) {
+                    $answerParts += $atx
+                    $tagSummary += ('answer:' + $atx.Length + '字')
+                }
             } else {
-                Add-SessionNote -Text $tx -Kind 'say'
-                $oneLine = ($tx -replace '\s+', ' ')
+                $txClean = Remove-ProtocolMetaLines $tx
+                if (-not $txClean) { continue }
+                Add-SessionNote -Text $txClean -Kind 'say'
+                $oneLine = ($txClean -replace '\s+', ' ')
                 Write-Log ('  [直出 ' + $tt + '] ' + $oneLine.Substring(0, [Math]::Min(80, $oneLine.Length)))
-                $tagSummary += ($tt + ':' + $tx.Length + '字')
+                $tagSummary += ($tt + ':' + $txClean.Length + '字')
             }
         }
         Write-Log ('  [直出文本] ' + ($tagSummary -join ' / '))
@@ -5307,6 +5343,13 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
     try {
         $obs = [string](Invoke-AiTool -Action $act)
         if (-not $obs) { $obs = '（没有输出）' }
+        # Invoke-AiTool 把异常包成「错误：…」字符串返回；以前这里只看有没有抛异常，
+        # 结果写文件失败也被记成 ok=true：面板播报「写好了 xxx」、状态标成功、
+        # 还会触发「第 3 次写之后强制试跑」这种在坏路径上继续撞墙的逻辑。
+        if ($obs -match '^\s*错误：') { $ok = $false }
+        # write_file 遇到挡路同名文件会自动改写路径，把实际路径同步回来，
+        # 后续播报、强制试跑、轮次记录才不会再拿着旧路径打转。
+        if ($ok -and $act.path -and ([string]$act.path -ne [string]$path)) { $path = [string]$act.path }
     } catch {
         $ok = $false
         $obs = Format-ToolError -Tool $toolName -Arg ([string]$act.path) -Message $_.Exception.Message

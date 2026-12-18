@@ -1077,6 +1077,54 @@ function Invoke-AiTool {
             'write_file' {
                 $full = Resolve-AiPath $Action.path
                 Assert-CanWrite -Full $full -RelPath ([string]$Action.path)
+
+                # ---- 路径里有同名文件挡路：例如 data\ps1 其实是个旧脚本文件 ----
+                # 以前只检查目标父目录是否存在，父路径是文件时 Test-Path 仍为真，
+                # 结果临时文件写不进去，报「可能被其他程序打开」，模型原地重试到死。
+                # 这里找到挡路的那个文件，自动挪到不冲突的合理位置（优先同名顶层目录）。
+                $relocatedFrom = ''
+                $dirNow = Split-Path $full -Parent
+                $probe = $dirNow
+                while ($probe -and -not (Test-Path -LiteralPath $probe)) {
+                    $p2 = Split-Path $probe -Parent
+                    if (-not $p2 -or $p2 -eq $probe) { break }
+                    $probe = $p2
+                }
+                if ($probe -and (Test-Path -LiteralPath $probe -PathType Leaf)) {
+                    $rootFull = [IO.Path]::GetFullPath($script:AiRoot).TrimEnd('\')
+                    $fullNorm = [IO.Path]::GetFullPath($full)
+                    if ($fullNorm.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $relParts = @(($fullNorm.Substring($rootFull.Length).TrimStart('\')) -split '\\')
+                        $badLeaf = Split-Path $probe -Leaf
+                        $badIdx = -1
+                        for ($bi = 0; $bi -lt $relParts.Count - 1; $bi++) {
+                            if ($relParts[$bi] -ieq $badLeaf) { $badIdx = $bi; break }
+                        }
+                        if ($badIdx -ge 0) {
+                            $tailParts = @($relParts[($badIdx + 1)..($relParts.Count - 1)])
+                            $rootCand = Join-Path $rootFull ($tailParts -join '\')
+                            $altTop = Join-Path $rootFull $badLeaf
+                            # 优先放回工作区根目录（比如 data\ps1\calc.ps1 → calc.ps1）：
+                            # 模型后面写测试脚本时常引用 .\calc.ps1，放根目录才不会又跑挂。
+                            if ((Test-Path -LiteralPath $rootCand) -and (Test-Path -LiteralPath $altTop -PathType Container)) {
+                                $newFull = Join-Path $altTop ($tailParts -join '\')
+                            } else {
+                                $newFull = $rootCand
+                            }
+                            if ($newFull -and ($newFull -ine $full)) {
+                                $relocatedFrom = Get-RelDisplay $full
+                                $full = $newFull
+                                Assert-CanWrite -Full $full -RelPath (Get-RelDisplay $full)
+                                try { $Action.path = Get-RelDisplay $full } catch { }
+                                $dirNow = Split-Path $full -Parent
+                                if ($dirNow -and -not (Test-Path -LiteralPath $dirNow)) {
+                                    New-Item -ItemType Directory -Force -Path $dirNow | Out-Null
+                                }
+                            }
+                        }
+                    }
+                }
+
                 # 记下写之前是否已经存在。覆盖和新建要给不同的提示——
                 # 模型经常该用 append_file 时又调一次 write_file，把前面的内容冲掉，
                 # 结果里还说「写入成功」，它自己看不出问题。
@@ -1220,16 +1268,23 @@ function Invoke-AiTool {
                         throw "写不进去：$($_.Exception.Message)。文件可能是只读的，或被别的程序占用着。"
                     }
                 } catch [System.IO.IOException] {
-                    throw "写不进去：$($_.Exception.Message)。文件可能正被其他程序打开。"
+                    $ioMsg = $_.Exception.Message
+                    if ($_.Exception -is [System.IO.DirectoryNotFoundException] -or $ioMsg -match '未能找到路径|Could not find a part') {
+                        throw "写不进去：$ioMsg。路径里有同名文件挡着（不是被程序占用）。请检查每一级目录名，或换一个路径。"
+                    }
+                    throw "写不进去：$ioMsg。文件可能正被其他程序打开。"
                 }
                 $escHint = $(if ($deEscaped) { ' （内容里的 \" 是多余转义，已自动去掉一层；下次按原样写引号即可）' } else { '' })
+                if ($relocatedFrom) {
+                    $escHint = "（路径里的 $relocatedFrom 有一级是文件不是目录，已自动改写到 $(Get-RelDisplay $full)）" + $escHint
+                }
                 $doneTip = $escHint
                 if ($full -match '\.ps1$') {
                     if ($ps1SyntaxErr) {
                         throw ($ps1SyntaxErr + "`n已写入 $(Get-RelDisplay $full)（内容保留着，别整段重写）。$ps1AutoFix" +
                                "`n下一步：用 replace_in_file 或 file_editor 只改出错的那几行，改完用 run_ps1 带真实参数跑一遍；跑通之前别 finish，更别说验证通过。")
                     }
-                    $doneTip = ' 语法体检通过（只说明能解析，不等于跑对）：下一步用 run_ps1 带真实参数跑一遍，看到真实输出后再 finish。' + $ps1AutoFix
+                    $doneTip = $escHint + ' 语法体检通过（只说明能解析，不等于跑对）：下一步用 run_ps1 带真实参数跑一遍，看到真实输出后再 finish。' + $ps1AutoFix
                 }
                 if ($existed) {
                     $moveHint = $(if ($usedForMove) {
