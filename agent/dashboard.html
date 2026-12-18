@@ -4781,11 +4781,6 @@ html[data-theme="mo"] .empty::before{
   background:var(--err-bg)!important;color:var(--err)!important;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-progress{display:none!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box:not(.done) .live-progress{
-  display:block!important;height:2px;border-radius:2px;background:var(--dsh-line)!important;
-  overflow:hidden;margin:-6px 0 10px;
-}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box:not(.done) .live-progress i{background:var(--dsh-accent)!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-body{padding:0!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .steps{padding:0!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step{
@@ -4841,53 +4836,123 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-answer{color:var(--dsh-text)!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-tool{color:var(--dsh-dim)!important}
 
-/* ---------- 思考 / 进度 / 流式输出：连成一条连续过程，不再拆成一截截气泡 ---------- */
+/* ---------- DSH 过程流：思考单行 / 播报白字 / 命令单行，像 DSH 那样串起来 ---------- */
+.dsh-think-line,.dsh-say{display:none}
 :is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking,
 :is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb,
 :is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming{
-  margin-top:0!important;margin-bottom:0!important;
-}
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .msg.assistant,
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .msg.assistant,
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming + .msg.assistant{
-  margin-top:0!important;
-}
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .live-box,
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .live-box,
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming + .live-box{
-  margin-top:12px!important;
+  margin-top:0!important;margin-bottom:9px!important;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .bubble{
   background:transparent!important;
   border:none!important;
-  border-left:2px solid var(--dsh-line)!important;
   border-radius:0!important;
   box-shadow:none!important;
-  padding:2px 0 2px 14px!important;
+  padding:0!important;
   margin:0!important;
-  color:var(--dsh-dim)!important;
-  font-size:13.5px!important;
-  line-height:1.75!important;
   max-width:860px;
 }
-:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble + *,
-:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble + *{margin-top:0!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble .who,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble .who,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .bubble .who{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble::before,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble::before,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .bubble::before{display:none!important;content:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .msg-content,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .msg-content{display:none!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .ops,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .ops,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .raw-out,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .raw-out{display:none!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .msg-meter{display:none!important}
-/* 最终答复前面留一点呼吸，但不另起一张卡 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line{
+  display:flex;align-items:baseline;gap:6px;padding:1px 0;
+  color:var(--dsh-dim);font-size:13px;line-height:1.7;cursor:pointer;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line .dsh-ico{
+  flex:none;color:var(--dsh-faint);font-size:13px;line-height:1;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line .dsh-k{
+  flex:none;color:var(--dsh-dim);font-size:13px;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line .dsh-v{
+  flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsh-dim);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line.open .dsh-v{
+  white-space:normal;overflow:visible;text-overflow:clip;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-say{
+  display:block;color:var(--dsh-text);font-size:14.5px;font-weight:500;line-height:1.85;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-say p{margin:0 0 8px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-say p:last-child{margin-bottom:0!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-say ul,
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-say ol{margin:4px 0 8px!important;padding-left:20px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .bubble{
+  color:var(--dsh-dim)!important;font-size:13px!important;line-height:1.75!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-seg.st-think{color:var(--dsh-dim)!important;font-style:normal!important;font-size:13px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-seg.st-answer{color:var(--dsh-text)!important;font-size:14.5px!important;font-weight:500}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-placeholder{color:var(--dsh-dim)!important;font-style:normal!important;font-size:13px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-txt > .ls-seg.st-think:first-child::before,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-placeholder::before{
+  content:'⚛ 思考 · ';color:var(--dsh-faint);font-size:12.5px;
+}
 :is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .msg.assistant:not(.thinking):not(.noteb):not(.streaming),
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .msg.assistant:not(.thinking):not(.noteb):not(.streaming),
-:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming + .msg.assistant:not(.thinking):not(.noteb):not(.streaming){
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .msg.assistant:not(.thinking):not(.noteb):not(.streaming){
   margin-top:12px!important;
 }
+/* 任务卡在 DSH 里收成和思考一样的单行命令列表 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box{
+  background:transparent!important;border:none!important;border-radius:0!important;box-shadow:none!important;
+  margin:0 0 8px!important;padding:0!important;overflow:visible!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-head,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-progress,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .sect,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .think-block,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step-obs-wrap,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .diff-wrap{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-body{padding:0!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .steps{padding:0!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step{
+  background:transparent!important;border:none!important;border-radius:0!important;box-shadow:none!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step:hover{background:transparent!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act{padding:0!important;border:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act .row::before{display:none!important;content:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act .row{
+  display:flex;align-items:baseline;gap:6px!important;padding:3px 0!important;
+  color:var(--dsh-dim)!important;font-size:13px!important;line-height:1.7!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-n{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool{
+  background:transparent!important;border:none!important;padding:0!important;border-radius:0!important;
+  font-family:inherit!important;font-size:13px!important;font-weight:400!important;color:var(--dsh-dim)!important;
+  display:inline!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool .ti{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool::before{
+  content:'>_ 运行命令 · ';font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsh-faint);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-arg{
+  font-family:inherit!important;font-size:12px!important;color:var(--dsh-faint)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-sec{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .spinner{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-tool{
+  color:var(--dsh-dim)!important;font-size:13px!important;font-weight:400!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-tool::before{
+  content:'>_ ';font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsh-faint);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-arg{
+  font-family:inherit!important;font-size:12px!important;color:var(--dsh-faint)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .step-sec{display:none!important}
 /* DSH 里不再露出模型原输出按钮与原文块 */
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg .ops button[data-op="raw"],
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg .raw-out{display:none!important}
@@ -6473,6 +6538,18 @@ function msgBubble(m, idx){
       .replace(/\n{3,}/g, '\n\n');
   }
   if (m.ok === false) content = friendlyFail(content);
+  // DSH 风格的过程流：思考是一行可展开的“思考 · …”，进度播报是白字正文；
+  // 旧主题继续走原来的气泡内容，不互相影响。
+  var dshExtra = '';
+  if (isThink) {
+    var tline = content.replace(/(^|\n)[ \t]*[·•][ \t]*/g, '$1').replace(/\s+/g, ' ').trim();
+    dshExtra = '<div class="dsh-think-line" onclick="toggleDshThink(this)" title="点击展开 / 收起思考">' +
+      '<span class="dsh-ico">⚛</span><span class="dsh-k">思考 · </span>' +
+      '<span class="dsh-v">' + esc(tline) + '</span></div>';
+  } else if (isNote || isInterim || isRejected) {
+    var sayClean = content.replace(/(^|\n)[ \t]*[·•][ \t]*/g, '$1');
+    dshExtra = '<div class="dsh-say">' + fmtMsg(sayClean) + '</div>';
+  }
   var ops = '<div class="ops">' +
     '<button data-op="copy" data-i="' + idx + '">复制</button>' +
     (role === 'user' ? '<button data-op="replay" data-i="' + idx + '">重答</button>' : '') +
@@ -6480,8 +6557,13 @@ function msgBubble(m, idx){
     '</div>';
   return '<div class="' + cls + '"><div class="wrap"><div class="bubble">' +
     '<div class="who">' + who + (m.ts ? '<span class="who-ts"> · ' + esc(m.ts) + '</span>' : '') + '</div>' +
-    fmtMsg(content) + files + '</div>' + msgMeter(m, idx) + ops +
+    dshExtra +
+    '<div class="msg-content">' + fmtMsg(content) + files + '</div></div>' + msgMeter(m, idx) + ops +
     '<pre class="raw-out hide"></pre></div></div>';
+}
+
+function toggleDshThink(el){
+  if (el && el.classList) el.classList.toggle('open');
 }
 
 function planHtml(planText){
