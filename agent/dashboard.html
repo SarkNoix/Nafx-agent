@@ -4900,6 +4900,19 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-placeholder::before{
   content:'⚛ 思考 · ';color:var(--dsh-faint);font-size:12.5px;
 }
+/* 工具参数生成中 / 等待模型时，占位文案跟着 phase 走，不再一律写成「思考 · 没动静了」 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming.tool-live .ls-placeholder::before{
+  content:'✎ ';color:var(--dsh-accent);font-weight:700;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming.tool-live .ls-placeholder{
+  color:var(--dsh-dim)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming.wait-live .ls-placeholder::before{
+  content:'◌ ';color:var(--dsh-faint);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming.think-live .ls-placeholder::before{
+  content:'⚛ 思考 · ';color:var(--dsh-faint);font-size:12.5px;
+}
 :is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .msg.assistant:not(.thinking):not(.noteb):not(.streaming),
 :is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .msg.assistant:not(.thinking):not(.noteb):not(.streaming){
   margin-top:12px!important;
@@ -8120,17 +8133,65 @@ function removeStreamBubble(){
   }
 }
 
+/* 把 state.phase 翻成流式气泡里的实时占位：
+   phase 已经在说「正在写 write_file · 300 字」时，就别再显示「没动静了 —— 已等 97 秒」。
+   顺带把工具名翻成人话，让用户一眼知道是在写文件、改文件还是跑脚本。 */
+function liveActivityInfo(st){
+  if (!st || st.status !== 'running') return null;
+  var ph = String(st.phase || '').replace(/…+$/, '').trim();
+  var m = ph.match(/^正在写\s+(\S+)/);
+  if (m){
+    var t = m[1];
+    var cm = ph.match(/(\d+)\s*字/);
+    var cnt = cm ? cm[1] : '';
+    var verb = '正在生成 ' + t + ' 参数';
+    if (t === 'write_file') verb = '正在写入文件';
+    else if (t === 'write_script' || t === 'write_skill') verb = '正在写入脚本';
+    else if (t === 'append_file') verb = '正在追加内容';
+    else if (t === 'replace_in_file' || t === 'edit_file' || t === 'patch_file' || t === 'set_line') verb = '正在改写文件';
+    else if (t === 'read_file' || t === 'cat' || t === 'read_lines') verb = '正在读取文件';
+    else if (/^(run_cmd|run_command|shell|run_ps1|run_ps|run_bat|run_js)$/.test(t)) verb = '正在生成命令参数';
+    else if (t === 'subagent') verb = '正在生成子智能体指令';
+    return {
+      text: verb + (cnt ? (' · 已写 ' + cnt + ' 字') : ' · 正在输出参数'),
+      label: verb, cls: 'tool-live'
+    };
+  }
+  if (/^正在想/.test(ph)){
+    var cm2 = ph.match(/(\d+)\s*字/);
+    return {
+      text: '思考中' + (cm2 ? (' · 已写 ' + cm2[1] + ' 字') : '…'),
+      label: '正在思考', cls: 'think-live'
+    };
+  }
+  if (ph === '准备') return { text: '正在准备请求…', label: '正在准备', cls: 'wait-live' };
+  if (/^第 \d+ 步$/.test(ph)) return { text: ph + ' · 正在准备', label: ph, cls: 'wait-live' };
+  if (ph) return { text: ph, label: ph.replace(/\s*·\s*已等.*$/, ''), cls: 'wait-live' };
+  if (streamInTool) return { text: '正在处理工具调用…', label: '正在处理工具调用', cls: 'tool-live' };
+  return null;
+}
+
 function renderStream(){
   // 悬停浮窗退役（CSS 隐藏），这里仍更新它做兼容；真正展示在对话区的流式气泡里。
   // 有新内容进来就取消「准备收掉浮层」的定时器
   if (streamHideTimer) { clearTimeout(streamHideTimer); streamHideTimer = null; }
   var el = ensureStreamSkeleton();
-  var idleMs = 0, stalled = false;
+  var isRunning = !!(curState && curState.status === 'running');
+  var idleMs = 0, stalled = false, emptyText = '', act = null;
   if (!streamText) {
-    idleMs = lastStreamAt ? (Date.now() - lastStreamAt) : 0;
-    stalled = !!(curState && curState.status === 'running' && idleMs > 20000);
+    if (isRunning) {
+      act = liveActivityInfo(curState);
+      idleMs = lastStreamAt ? (Date.now() - lastStreamAt) : 0;
+      if (act) {
+        emptyText = act.text;
+      } else {
+        stalled = idleMs > 20000;
+        emptyText = stalled
+          ? ('模型还在运行 · 已等 ' + Math.round((curState.elapsed || 0)) + ' 秒')
+          : '正在准备下一步…';
+      }
+    }
   }
-  var emptyText = stalled ? ('没动静了 —— 已等 ' + Math.round((curState.elapsed||0)) + ' 秒') : '';
   var shown = streamText || emptyText || '正在思考…';
   if (el && stNode) {
     if (stNode.firstChild) stNode.firstChild.nodeValue = shown;
@@ -8138,19 +8199,25 @@ function renderStream(){
   }
   // 状态标签跟流类型走：think→正在思考，note/其他→正在汇报，answer→正在回答，tool→正在生成工具调用
   var sm = streamKindInfo(streamKind);
-  // 流式聊天气泡：只要还在跑、有输出（含刚识别到块标记 / 卡住提示）就实时渲染
-  var isRunning = !!(curState && curState.status === 'running');
-  var hasOutput = !!(streamText || streamTag || emptyText);
+  if (!streamText && act){
+    sm = { label: act.label, cls: act.cls === 'tool-live' ? 'st-tool' : (act.cls === 'think-live' ? 'st-think' : 'st-note') };
+  }
+  // 流式聊天气泡：只要还在跑、有输出（含刚识别到块标记 / 实时占位）就实时渲染
+  var hasOutput = !!(streamText || streamTag || emptyText || streamInTool);
+  var liveCls = (!streamText && act) ? act.cls : '';
   if (!isRunning || !hasOutput) {
     removeStreamBubble();
   } else {
     var bub = ensureStreamBubble();
     if (bub) {
+      bub.classList.toggle('tool-live', liveCls === 'tool-live');
+      bub.classList.toggle('think-live', liveCls === 'think-live');
+      bub.classList.toggle('wait-live', liveCls === 'wait-live');
       var stEl = bub.querySelector('.sb-state');
       var wantState = ' · ' + sm.label;
       if (stEl && stEl.textContent !== wantState) stEl.textContent = wantState;
       var box = bub.querySelector('.ls-txt');
-      if (box) renderInlineStream(box, streamSegs, streamTag ? '' : emptyText);
+      if (box) renderInlineStream(box, streamSegs, streamText ? '' : emptyText);
     }
   }
   // 悬停浮窗配色兼容
