@@ -211,7 +211,8 @@ html[data-theme="mo"]{background:#0b0b0d}
 
 /* ---------- DSH 重排：模型输出悬浮窗退役 ----------
    输出已经嵌进任务卡的 .live-stream 折叠行，悬浮窗不再出现。 */
-[data-theme="su"] #streamOut,[data-theme="mo"] #streamOut{display:none!important}
+/* 悬浮输出窗退役：所有主题都直接在对话任务卡里渐进显示，不要额外方框 */
+#streamOut{display:none!important}
 
 /* ---------- DSH 重排：右侧抽屉（模型 / 队列 / 历史 / 设置）----------
    对齐 DeepSeek Harness：纯白、细分隔线、行式布局，去掉大圆角弹簧动画。 */
@@ -912,24 +913,27 @@ main{position:relative;z-index:1;flex:1;display:flex;min-height:0}
 .gb-sep{width:1px;height:10px;background:var(--line2);flex-shrink:0}
 .gb-run{color:var(--run)}
 
-/* ============================================================
-   内嵌模型输出（DSH）：任务卡里一条「模型输出」折叠行，
-   点开展开看实时吐字。默认隐藏，只在 DSH 主题显示
-   （其他主题用悬浮窗 #streamOut，见下面 DSH 段的 display:none）。
-   ============================================================ */
-.live-stream{display:none;margin-top:10px;border:1px solid var(--line);
-  border-radius:10px;background:var(--panel2);overflow:hidden}
-.live-stream .ls-row{display:flex;align-items:center;gap:8px;padding:8px 12px;
-  font-size:12px;color:var(--dim);cursor:pointer;user-select:none}
-.live-stream .ls-row:hover{color:var(--fg)}
-.live-stream .ls-label{flex:1}
-.live-stream .ls-fold{font-size:11px;opacity:.8}
-.live-stream .ls-body{display:none;max-height:180px;overflow-y:auto;
-  padding:2px 12px 10px;font-family:ui-monospace,Consolas,monospace;
-  font-size:11px;color:var(--code-fg);white-space:pre-wrap;word-break:break-word;
-  line-height:1.5}
-.live-stream.open .ls-body{display:block}
-[data-theme="su"] .live-stream,[data-theme="mo"] .live-stream{display:block}
+/* 内嵌模型输出：直接长在任务卡里、无边框无折叠，像正常对话一样渐进展示。
+   文本块（think/note/answer）各自成段，颜色区分；有内容才显示，平时只留任务条状态。 */
+.live-stream{display:block;margin-top:8px;border:none;border-radius:0;background:transparent;overflow:visible}
+.live-stream.off{display:none!important}
+.live-stream .ls-row{display:flex;align-items:center;gap:8px;padding:0 0 4px;font-size:11.5px;color:var(--dim);cursor:default;user-select:none}
+.live-stream .ls-label{flex:none;font-size:11.5px;color:var(--dim)}
+.live-stream .ls-count{font-size:10.5px;color:var(--faint);font-family:ui-monospace,Consolas,monospace;flex-shrink:0;margin-left:auto}
+.live-stream .ls-fold{display:none}
+.live-stream .ls-body{display:block;max-height:none;overflow:visible;padding:0;font-family:inherit;
+  font-size:13px;color:var(--fg);white-space:pre-wrap;word-break:break-word;line-height:1.75}
+.live-stream .ls-txt{display:block}
+.live-stream .ls-placeholder{color:var(--dim);font-size:12px;font-style:italic}
+.live-stream .ls-seg{display:block;white-space:pre-wrap}
+.live-stream .ls-seg + .ls-seg{margin-top:3px}
+.live-stream .ls-seg.st-think{color:var(--dim);font-style:italic;font-size:12.5px;line-height:1.7}
+.live-stream .ls-seg.st-note{color:var(--fg)}
+.live-stream .ls-seg.st-answer{color:var(--fg)}
+.live-stream .ls-seg.st-tool{color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+.live-stream .ls-txt > .ls-seg:last-child::after,
+.live-stream .ls-txt > .ls-placeholder:last-child::after{content:"▍";display:inline-block;color:var(--accent);
+  margin-left:1px;animation:blink 1s step-end infinite;font-style:normal}
 
 .live-box{border:1px solid var(--line);border-radius:var(--radius-lg);
   background:var(--panel);margin-bottom:13px;overflow:hidden;
@@ -4813,15 +4817,15 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .sect{padding:2px 0 8px!important;border:none!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .plan-list{font-size:13px;color:var(--dsh-dim)}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream{
-  background:var(--dsh-code)!important;border:1px solid var(--dsh-line)!important;border-radius:8px!important;
-  margin-top:8px!important;
+  background:transparent!important;border:none!important;border-radius:0!important;
+  margin-top:8px!important;padding:0!important;
 }
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-row{padding:7px 10px!important;font-size:11.5px!important;color:var(--dsh-dim)!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body{font-size:11px!important;color:var(--dsh-dim)!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-think{color:var(--dsh-faint)!important;font-style:italic}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-note{color:var(--dsh-text)!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-answer{color:var(--dsh-text)!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-tool{color:var(--dsh-dim)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-row{padding:0 0 4px!important;font-size:11.5px!important;color:var(--dsh-dim)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body{font-size:13px!important;line-height:1.75!important;color:var(--dsh-text)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-think{color:var(--dsh-faint)!important;font-style:italic;font-size:12.5px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-note{color:var(--dsh-text)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-answer{color:var(--dsh-text)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-tool{color:var(--dsh-dim)!important}
 
 /* ---------- 输入区：大圆角卡片 + 底部工具行 ---------- */
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer{
@@ -6924,16 +6928,13 @@ function liveBox(st){
     '<div class="live-progress"><i style="width:' + pct + '%"></i></div>' +
     body +
     liveRow +
-    /* 内嵌模型输出（DSH）：实时吐字直接长在任务卡里。
-       悬浮窗（#streamOut）在 DSH 下退役，这里就是它的替身 ——
-       renderStream 会同时往两处写，切主题时内容无缝跟着走。
-       标签跟流类型走（renderStream 更新），右侧实时字数。 */
-    '<div class="live-stream">' +
-    '<div class="ls-row" onclick="toggleInlineStream(event)">' +
-    '<span class="ls-label">模型输出</span>' +
-    '<span class="ls-count"></span>' +
-    '<span class="ls-fold">展开</span></div>' +
-    '<div class="ls-body"><span class="ls-txt"></span><span class="st-caret">▍</span></div>' +
+    /* 内嵌模型输出：直接长在任务卡里，无边框无折叠，像对话一样渐进吐字。
+       文本块（think/note/answer/tool）按段渲染，由 renderStream 实时填充。 */
+    '<div class="live-stream off">' +
+    '<div class="ls-row">' +
+    '<span class="ls-label">正在思考</span>' +
+    '<span class="ls-count"></span></div>' +
+    '<div class="ls-body"><span class="ls-txt"></span></div>' +
     '</div>' +
     '</div>';
 }
@@ -7105,6 +7106,7 @@ var lastStreamAt = 0;
    现在只在第一次建好骨架，之后用 textNode.appendData 往尾部加字，
    零重排、零 GC 压力。 */
 var stNode = null;
+var streamSegs = [];
 
 function resetStream(){
   streamSeq = 0;
@@ -7112,12 +7114,15 @@ function resetStream(){
   streamKind = '';
   streamTag = '';
   streamBuf = '';
+  streamSegs = [];
   lastStreamAt = 0;
   stNode = null;
   if (streamHideTimer) { clearTimeout(streamHideTimer); streamHideTimer = null; }
   var el = document.getElementById('streamOut');
   // 只清文字，不清 innerHTML —— 骨架是静态的，删了整个浮窗就散了。
   if (el) { var t0 = el.querySelector('.st-txt'); if (t0) t0.textContent = ''; }
+  var il = document.querySelector('.live-stream .ls-txt');
+  if (il) il.innerHTML = '';
 }
 
 /* 任务结束后把浮层收掉。
@@ -7145,6 +7150,9 @@ function hideStreamSoon(){
     streamText = '';
     streamTag = '';
     streamBuf = '';
+    streamSegs = [];
+    var il = document.querySelector('.live-stream .ls-txt');
+    if (il) il.innerHTML = '';
     // 不要把 streamSeq 清成 0：agent 的 seq 在一个任务内连续递增，
     // 清 0 之后新内容的 seq 会落在「已经收过」的区间里被去重丢掉。
     //streamSeq = 0;
@@ -7233,25 +7241,39 @@ function streamBlockKind(name){
   return 'note';
 }
 
-/* 往可见正文里追加一段：类型切换时补换行，别把 think/note/answer 糊成一行。 */
+/* 往可见正文里追加一段：类型切换时补换行，别把 think/note/answer 糊成一行。
+   同时写入 streamSegs，任务卡里按块分段着色、渐进显示。 */
 function appendStreamVisible(kind, text){
   if (!text) return;
+  var vis = text;
   if (kind === 'text') {
     // 块与块之间残留的换行/空白不单独成段，避免界面上多出空行
     if (!streamText) {
-      text = text.replace(/^[\r\n]+/, '');
-      if (!text) return;
+      vis = vis.replace(/^[\r\n]+/, '');
+      if (!vis) return;
     } else if (streamText.charAt(streamText.length - 1) === '\n') {
-      if (/^\s+$/.test(text)) return;
-      text = text.replace(/^[\r\n]+/, '');
-      if (!text) return;
+      if (/^\s+$/.test(vis)) return;
+      vis = vis.replace(/^[\r\n]+/, '');
+      if (!vis) return;
     }
   }
   if (streamText && streamKind && kind !== streamKind &&
       streamText.charAt(streamText.length - 1) !== '\n') {
     streamText += '\n';
   }
-  streamText += text;
+  streamText += vis;
+  var segText = vis;
+  if (streamSegs.length) {
+    var lastSeg = streamSegs[streamSegs.length - 1];
+    if (lastSeg.kind === kind) lastSeg.text += segText;
+    else {
+      segText = segText.replace(/^[\r\n]+/, '');
+      if (segText) streamSegs.push({ kind: kind, text: segText });
+    }
+  } else {
+    segText = segText.replace(/^[\r\n]+/, '');
+    if (segText) streamSegs.push({ kind: kind, text: segText });
+  }
   streamKind = kind;
   lastStreamAt = Date.now();
 }
@@ -7284,12 +7306,24 @@ function feedStreamText(txt){
       }
       var idx = m.index, mLen = m[0].length;
       if (idx > 0) appendStreamVisible('text', streamBuf.substring(0, idx));
+      var rawName = m[1].toLowerCase();
       if (idx + mLen >= streamBuf.length) {
-        // 名字可能还被切成两半（.//ans + wer）：等下一片再确认，先别当成完整块名
+        // 名字可能还被切成两半（.//ans + wer）：等下一片再确认；
+        // 但如果完整拼出的已经是已知块名（.//think/.//note/.//answer），立刻切状态，
+        // 不等下一个 token——面板马上就能显示「正在思考」等实时输出。
+        if (rawName === 'think' || rawName === 'note' || rawName === 'answer') {
+          streamTag = rawName;
+          streamKind = streamBlockKind(rawName);
+          lastStreamAt = Date.now();
+          streamBuf = '';
+          continue;
+        }
         streamBuf = streamBuf.substring(idx);
         break;
       }
-      streamTag = m[1].toLowerCase();
+      streamTag = rawName;
+      streamKind = streamBlockKind(rawName);
+      lastStreamAt = Date.now();
       streamBuf = streamBuf.substring(idx + mLen);
       // 开块标记后紧跟的换行不算块内容
       if (streamBuf.substring(0, 2) === '\r\n') streamBuf = streamBuf.substring(2);
@@ -7331,45 +7365,82 @@ function flushStreamParser(){
   streamBuf = '';
 }
 
+/* 任务卡里的渐进输出：按块渲染成普通段落，直接长在对话里，不套方框。
+   只增量追加文本节点，不重建 innerHTML，保持逐字吐出的顺滑。 */
+function renderInlineStream(box, segs, placeholder){
+  if (!segs || !segs.length) {
+    var ph = box.querySelector('.ls-placeholder');
+    if (!ph) {
+      box.innerHTML = '';
+      ph = document.createElement('span');
+      ph.className = 'ls-placeholder';
+      box.appendChild(ph);
+    }
+    if (ph.textContent !== placeholder) ph.textContent = placeholder;
+    return;
+  }
+  var oldPh = box.querySelector('.ls-placeholder');
+  if (oldPh) box.removeChild(oldPh);
+  while (box.children.length > segs.length) box.removeChild(box.lastChild);
+  for (var i = 0; i < segs.length; i++) {
+    var seg = segs[i];
+    var el = box.children[i];
+    var wantCls = 'ls-seg st-' + seg.kind;
+    if (!el || !el.classList || !el.classList.contains('ls-seg')) {
+      el = document.createElement('div');
+      el.className = wantCls;
+      el.appendChild(document.createTextNode(seg.text));
+      if (box.children[i]) box.replaceChild(el, box.children[i]);
+      else box.appendChild(el);
+      continue;
+    }
+    if (el.className !== wantCls) el.className = wantCls;
+    var tn = el.firstChild;
+    if (!tn) {
+      el.appendChild(document.createTextNode(seg.text));
+    } else if (tn.nodeValue !== seg.text) {
+      // 正常只会变长：直接 appendData 增量补字，卡顿最小
+      if (seg.text.length > tn.nodeValue.length && seg.text.lastIndexOf(tn.nodeValue, 0) === 0) {
+        tn.appendData(seg.text.substring(tn.nodeValue.length));
+      } else {
+        tn.nodeValue = seg.text;
+      }
+    }
+  }
+}
+
 function renderStream(){
-  // 不在这里判断有没有内容 —— 回合在跑浮窗就该亮着，
-  // 哪怕模型还在思考、一个字都没吐。空的时候写一句状态。
+  // 悬停浮窗退役（CSS 隐藏），这里仍更新它做兼容；真正展示在任务卡 .live-stream 里。
   // 有新内容进来就取消「准备收掉浮层」的定时器
   if (streamHideTimer) { clearTimeout(streamHideTimer); streamHideTimer = null; }
   var el = ensureStreamSkeleton();
-  if (!el || !stNode) return;
-  // 直接替换文本节点的内容，不走 innerHTML 解析
-  // 显示内容分三种情况：
-  //   ① 有输出 → 显示输出（streamText）
-  //   ② 没有输出、但 20 秒内收到过心跳 → 「正在思考…」
-  //   ③ 20 秒以上一个字都没吐 → 「好像没动静了」+ 已等秒数
-  // 第三种是在修「显示模型正在输出，实际上并不在输出」：
-  // 进程卡住或死掉时 status 仍可能停在 running，
-  // 光看 status 会一直挂着「正在输出」，误导人。
-  var shown = streamText;
-  if (!shown) {
-    var idleMs = lastStreamAt ? (Date.now() - lastStreamAt) : 0;
-    if (curState && curState.status === 'running' && idleMs > 20000) {
-      shown = '没动静了 —— 已等 ' + Math.round((curState.elapsed||0)) + ' 秒';
-    } else {
-      shown = '正在思考…';
-    }
+  var idleMs = 0, stalled = false;
+  if (!streamText) {
+    idleMs = lastStreamAt ? (Date.now() - lastStreamAt) : 0;
+    stalled = !!(curState && curState.status === 'running' && idleMs > 20000);
   }
-  if (stNode.firstChild) stNode.firstChild.nodeValue = shown;
-  else stNode.appendChild(document.createTextNode(shown));
-  // DSH 的内嵌输出行：和悬浮窗写同样的内容。
-  // 用 textNode.appendData 同款套路（整块替换 nodeValue），不做 innerHTML 解析。
+  var emptyText = stalled ? ('没动静了 —— 已等 ' + Math.round((curState.elapsed||0)) + ' 秒') : '';
+  var shown = streamText || emptyText || '正在思考…';
+  if (el && stNode) {
+    if (stNode.firstChild) stNode.firstChild.nodeValue = shown;
+    else stNode.appendChild(document.createTextNode(shown));
+  }
+  // 内嵌流：有输出（或卡住超过 20 秒）才显示；无输出时任务条本身已有等待状态
+  var ib = document.querySelector('.live-stream');
+  if (ib) {
+    var hasInline = !!(streamText || emptyText || streamTag);
+    if (hasInline) ib.classList.remove('off'); else ib.classList.add('off');
+  }
   var inl = document.querySelector('.live-stream .ls-txt');
   if (inl) {
-    if (inl.firstChild) inl.firstChild.nodeValue = shown;
-    else inl.appendChild(document.createTextNode(shown));
+    // 已经识别到块标签但正文还没开始：显示空占位（只留闪烁光标），避免冒出「正在思考…」占位文字
+    var phText = streamTag ? '' : emptyText;
+    renderInlineStream(inl, streamSegs, phText);
   }
-  // 内嵌输出行的标签跟流类型走：写正文时是「正在回答」，
-  // 写工具参数时是「正在生成工具调用」；文本块协议下 think/note/answer 各有标签
-  // —— 用户不用去读半截 JSON 也能知道模型此刻在写什么。右侧同步刷新累计字数。
+  // 状态标签跟流类型走：think→正在思考，note/其他→正在汇报，answer→正在回答，tool→正在生成工具调用
   var sm = streamKindInfo(streamKind);
   var lbl = document.querySelector('.live-stream .ls-label');
-  if (lbl) {
+  if (lbl && (streamText || streamTag)) {
     if (lbl.textContent !== sm.label) lbl.textContent = sm.label;
   }
   var cnt = document.querySelector('.live-stream .ls-count');
@@ -7377,26 +7448,19 @@ function renderStream(){
     var wantCnt = streamText.length > 0 ? (streamText.length + ' 字') : '';
     if (cnt.textContent !== wantCnt) cnt.textContent = wantCnt;
   }
-  var ib = document.querySelector('.live-stream');
-  if (ib && ib.classList.contains('open')) {
-    var ibb = ib.querySelector('.ls-body');
-    if (ibb && ibb.scrollHeight > ibb.clientHeight) ibb.scrollTop = ibb.scrollHeight;
-  }
-  // 配色只在类型变化时改，避免每帧改 class 触发样式重算
-  var body = el.querySelector('.st-body');
+  // 悬停浮窗配色兼容
+  var body = el && el.querySelector ? el.querySelector('.st-body') : null;
   if (body) {
     var want = 'st-body ' + sm.cls;
     if (body.className !== want) body.className = want;
   }
-  // 素/墨主题的内嵌流式行也按类型换配色（保持 .ls-body 原有结构，只切 class）
-  var lsBody = document.querySelector('.live-stream .ls-body');
-  if (lsBody) {
-    var wantLs = 'ls-body ' + sm.cls;
-    if (lsBody.className !== wantLs) lsBody.className = wantLs;
-  }
-  // 自动滚到底，长输出时能看到最新的字
   if (body && body.scrollHeight > body.clientHeight) {
     body.scrollTop = body.scrollHeight;
+  }
+  // 对话区跟着滚：用户本来就在底部时，渐进文字长出来也能一直看到最新几行
+  var th = document.getElementById('thread');
+  if (th && th.scrollHeight - th.scrollTop - th.clientHeight < 160) {
+    th.scrollTop = th.scrollHeight;
   }
 }
 
@@ -7436,13 +7500,7 @@ if (now - lastPull < 150) return;
           if (k === 'tool') {
             // 工具参数流：先把文本块里暂存的尾巴吐完，再切到「正在生成工具调用」
             flushStreamParser();
-            if (streamText && streamKind && streamKind !== 'tool' &&
-                streamText.charAt(streamText.length - 1) !== '\n') {
-              streamText += '\n';
-            }
-            streamText += txt;
-            streamKind = 'tool';
-            lastStreamAt = Date.now();
+            appendStreamVisible('tool', txt);
           } else if (k !== 'text') {
             // 兼容：agent 以后若直接发已分类的 kind（think/note/answer），同样按块类型显示
             flushStreamParser();
