@@ -4868,7 +4868,7 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .raw-out{display:none!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .msg-meter{display:none!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line{
-  display:flex;align-items:baseline;gap:6px;padding:1px 0;
+  display:flex;align-items:baseline;gap:6px;padding:1px 0;margin:1px 0;
   color:var(--dsh-dim);font-size:13px;line-height:1.7;cursor:pointer;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line .dsh-ico{
@@ -4881,7 +4881,7 @@ html[data-theme="mo"] .empty::before{
   flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsh-dim);
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line.open .dsh-v{
-  white-space:normal;overflow:visible;text-overflow:clip;
+  white-space:pre-wrap;overflow:visible;text-overflow:clip;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-say{
   display:block;color:var(--dsh-text);font-size:14.5px;font-weight:500;line-height:1.85;
@@ -4896,7 +4896,7 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-seg.st-think{color:var(--dsh-dim)!important;font-style:normal!important;font-size:13px!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-seg.st-answer{color:var(--dsh-text)!important;font-size:14.5px!important;font-weight:500}
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-placeholder{color:var(--dsh-dim)!important;font-style:normal!important;font-size:13px!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-txt > .ls-seg.st-think:first-child::before,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-txt > .ls-seg.st-think::before,
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .ls-placeholder::before{
   content:'⚛ 思考 · ';color:var(--dsh-faint);font-size:12.5px;
 }
@@ -6710,10 +6710,30 @@ function msgBubble(m, idx){
   // 旧主题继续走原来的气泡内容，不互相影响。
   var dshExtra = '';
   if (isThink) {
-    var tline = content.replace(/(^|\n)[ \t]*[·•][ \t]*/g, '$1').replace(/\s+/g, ' ').trim();
-    dshExtra = '<div class="dsh-think-line" onclick="toggleDshThink(this)" title="点击展开 / 收起思考">' +
-      '<span class="dsh-ico">⚛</span><span class="dsh-k">思考 · </span>' +
-      '<span class="dsh-v">' + esc(tline) + '</span></div>';
+    // 后端会把多次思考拼在同一条 kind=think 消息里，每条以「· 」开头。
+    // DSH 视图按「· 」切成多条独立的思考行，每条都能单独点开/收起，
+    // 不再把所有想法压成一整行省略号。
+    var rawThink = content.replace(/\r\n?/g, '\n');
+    var tparts = [], tcur = '';
+    var tls = rawThink.split('\n');
+    for (var ti = 0; ti < tls.length; ti++){
+      var tln = tls[ti];
+      if (/^\s*[·•]\s*/.test(tln)){
+        if (tcur.trim()) tparts.push(tcur.trim());
+        tcur = tln.replace(/^\s*[·•]\s*/, '');
+      } else {
+        tcur += (tcur ? '\n' : '') + tln;
+      }
+    }
+    if (tcur.trim()) tparts.push(tcur.trim());
+    if (!tparts.length) tparts = [''];
+    var tOut = '';
+    for (var tj = 0; tj < tparts.length; tj++){
+      tOut += '<div class="dsh-think-line" onclick="toggleDshThink(this)" title="点击展开 / 收起思考">' +
+        '<span class="dsh-ico">⚛</span><span class="dsh-k">思考 · </span>' +
+        '<span class="dsh-v">' + esc(tparts[tj]) + '</span></div>';
+    }
+    dshExtra = tOut;
   } else if (isNote || isInterim || isRejected) {
     var sayClean = content.replace(/(^|\n)[ \t]*[·•][ \t]*/g, '$1');
     dshExtra = '<div class="dsh-say">' + fmtMsg(sayClean) + '</div>';
