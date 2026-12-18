@@ -60,8 +60,18 @@ switch ($Action) {
         else { Write-Host '面板已停止' -ForegroundColor Green }
     }
     'start' {
-        if (Test-Up) { Write-Host "面板已在运行：$Url" -ForegroundColor Green; break }
         $psExe = if (Get-Command pwsh.exe -ErrorAction SilentlyContinue) { 'pwsh.exe' } else { 'powershell.exe' }
+        if (Test-Up) {
+            # 面板在跑但看门狗可能被之前的 restart 顺手带走了，这里补拉起来
+            $wdRun = @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe' OR Name='powershell.exe'" -ErrorAction SilentlyContinue |
+                Where-Object { $_.CommandLine -and $_.CommandLine -like '*watchdog.ps1*' })
+            if ($wdRun.Count -eq 0) {
+                $wd = Join-Path $Root 'scripts\watchdog.ps1'
+                if (Test-Path -LiteralPath $wd) { try { Start-Process -FilePath $psExe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $wd -WindowStyle Hidden | Out-Null } catch { } }
+            }
+            Write-Host "面板已在运行：$Url" -ForegroundColor Green
+            break
+        }
         Start-Process -FilePath $psExe `
             -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'monitor.ps1') `
             -WindowStyle Hidden | Out-Null
@@ -69,7 +79,15 @@ switch ($Action) {
             Start-Sleep -Milliseconds 500
             if (Test-Up) { break }
         }
-        if (Test-Up) { Write-Host "面板已启动：$Url" -ForegroundColor Green }
+        if (Test-Up) {
+            $wdRun = @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe' OR Name='powershell.exe'" -ErrorAction SilentlyContinue |
+                Where-Object { $_.CommandLine -and $_.CommandLine -like '*watchdog.ps1*' })
+            if ($wdRun.Count -eq 0) {
+                $wd = Join-Path $Root 'scripts\watchdog.ps1'
+                if (Test-Path -LiteralPath $wd) { try { Start-Process -FilePath $psExe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $wd -WindowStyle Hidden | Out-Null } catch { } }
+            }
+            Write-Host "面板已启动：$Url" -ForegroundColor Green
+        }
         else { Write-Host '面板启动失败' -ForegroundColor Red; exit 1 }
     }
     'restart' {

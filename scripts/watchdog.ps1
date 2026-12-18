@@ -42,6 +42,8 @@ $Mon  = Join-Path $Root 'monitor.ps1'
 $LogDir = Join-Path $Root 'logs'
 if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null }
 $LogFile = Join-Path $LogDir 'watchdog.log'
+# 优先用 pwsh 7 拉起面板/模型：老版 powershell.exe 对 UTF-8 无 BOM 脚本会乱码
+$psExe = if (Get-Command pwsh.exe -ErrorAction SilentlyContinue) { 'pwsh.exe' } else { 'powershell.exe' }
 
 function WLog {
     param([string]$Text)
@@ -150,7 +152,7 @@ function Restart-Llama {
         return $false
     }
     try {
-        Start-Process -FilePath 'powershell.exe' `
+        Start-Process -FilePath $psExe `
             -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File', $launcher, '-NoBrowser') `
             -WindowStyle Hidden
     } catch {
@@ -249,7 +251,7 @@ while ($true) {
 
     WLog '面板没有响应，尝试拉起'
     try {
-        Start-Process -FilePath 'powershell.exe' `
+        Start-Process -FilePath $psExe `
             -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File', $Mon) `
             -WindowStyle Hidden
     } catch {
