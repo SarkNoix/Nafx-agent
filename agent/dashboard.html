@@ -6414,10 +6414,11 @@ function msgBubble(m, idx){
   var files = (m.files && m.files.length) ? ('<div class="files">涉及：' + esc(m.files.join('、')) + '</div>') : '';
   var content = String(m.content || '');
   if (role === 'assistant') {
-    // 老会话里可能存了模型乱写的孤立闭合标记（./note、./finish），展示时兜底剥掉
+    // 老会话里可能存了模型乱写的标记（.//think 开块、./note 孤立闭合），展示时兜底剥掉；
+    // 注意别把 ./note/a.txt、./answer.md 这类真实路径误伤掉
     content = content
-      .replace(/(^|\n)[ \t]*\.\/(?:think|thinking|reason|note|answer|final|reply|finish)[ \t]*(?=\n|$)/gi, '$1')
-      .replace(/[ \t]*\.\/(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])[ \t]*/gi, '')
+      .replace(/(^|\n)[ \t]*\.\/{1,2}(?:think|thinking|reason|note|answer|final|reply|finish)[ \t]*(?=\r?\n|$)/gi, '$1')
+      .replace(/[ \t]*\.\/{1,2}(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_.\/-])[ \t]*/gi, '')
       .replace(/\n{3,}/g, '\n\n');
   }
   if (m.ok === false) content = friendlyFail(content);
