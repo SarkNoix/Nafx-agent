@@ -7306,6 +7306,20 @@ function appendStreamVisible(kind, text){
   lastStreamAt = Date.now();
 }
 
+/* 在块内部找一个「模型忘了写闭合、直接换行开新块」的位置（行首的 .//xxx）。
+   只认行首，避免正文里举例提到 .//answer 被误切。 */
+function findNextBlockOpen(buf){
+  var re = /(^|\n)([ \t]*)\.\/\/([A-Za-z\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*)/g;
+  var m;
+  while ((m = re.exec(buf))) {
+    var idx = m.index;
+    if (idx === 0 && streamText && streamText.charAt(streamText.length - 1) !== '\n') continue;
+    var markerStart = idx + m[1].length + m[2].length;
+    return { index: idx, markerStart: markerStart, name: m[3].toLowerCase(), end: markerStart + 3 + m[3].length };
+  }
+  return null;
+}
+
 /* 实时解析文本块标记：.//name 开块、./name 闭块（闭合大小写不敏感）。
    标记可能被模型切成几片到达（比如 '.' + '//ans' + 'wer'），
    所以块外/块内都留一小段尾巴在 streamBuf 里，等下一片或整轮结束再吐。 */
@@ -7386,8 +7400,26 @@ function feedStreamText(txt){
       streamTag = '';
       continue;
     }
-    // 没找到闭合：保留 len(target)-1 个字符，防止闭合标记被 token 边界切断
+    // 模型有时不写闭合，直接换行开下一个块：以新块开头为准，别把标记原样吐出来
+    var nxt = findNextBlockOpen(streamBuf);
+    if (nxt && (pos < 0 || nxt.markerStart < pos)) {
+      if (nxt.index > 0) appendStreamVisible(streamBlockKind(streamTag), streamBuf.substring(0, nxt.index));
+      streamTag = nxt.name;
+      streamKind = streamBlockKind(nxt.name);
+      lastStreamAt = Date.now();
+      streamBuf = streamBuf.substring(nxt.end);
+      if (streamBuf.substring(0, 2) === '\r\n') streamBuf = streamBuf.substring(2);
+      else if (streamBuf.charAt(0) === '\n') streamBuf = streamBuf.substring(1);
+      continue;
+    }
+    // 没找到闭合：保留 len(target)-1 个字符，防止闭合标记被 token 边界切断；
+    // 行尾如果出现了半个新块标记（. / ./ .//thi），也要留住别急着显示。
     var keep = target.length - 1;
+    var nl = streamBuf.lastIndexOf('\n');
+    var linePart = nl >= 0 ? streamBuf.substring(nl + 1) : streamBuf;
+    if (/^[ \t]*\.(\/{0,2}[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*)?$/.test(linePart) && linePart.length <= 60) {
+      keep = Math.max(keep, linePart.length);
+    }
     var emitN = streamBuf.length - keep;
     if (emitN > 0) {
       appendStreamVisible(streamBlockKind(streamTag), streamBuf.substring(0, emitN));
@@ -7954,7 +7986,8 @@ function renderFlow(sess, st){
       var anchor = null;
       for (var bi=0; bi<thread.children.length; bi++){
         var ch = thread.children[bi];
-        if (!ch.classList || !ch.classList.contains('msg')) { anchor = ch; break; }
+        // 追加的新消息要插在「流式气泡 / 任务卡」前面，不能跑到实时预览下面去
+        if (!ch.classList || !ch.classList.contains('msg') || ch.classList.contains('streaming')) { anchor = ch; break; }
       }
       for (var ak = prevSessLen; ak < arr.length; ak++) {
         var wrapTmp = document.createElement('div');
