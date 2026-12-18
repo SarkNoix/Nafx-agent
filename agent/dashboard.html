@@ -4957,6 +4957,161 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg .ops button[data-op="raw"],
 :is(html[data-theme="su"],html[data-theme="mo"]) .msg .raw-out{display:none!important}
 
+/* ---------- DSH 命令清单：分类标签 + 详细参数 + 点开查看模型写了什么 ---------- */
+.dsh-step-detail{display:none}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .steps{
+  display:flex;flex-direction:column;gap:2px;margin:2px 0 4px!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step{
+  margin:0!important;padding:0!important;background:transparent!important;border:none!important;
+  border-radius:10px!important;box-shadow:none!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act{
+  padding:0!important;border:none!important;border-radius:9px!important;cursor:pointer;
+  transition:background .12s ease;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act:hover{background:var(--dsh-hover)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.open > .step-act{background:var(--dsh-hover)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act .row{
+  display:flex!important;align-items:center!important;gap:8px!important;
+  padding:5px 8px!important;min-height:30px;color:var(--dsh-dim)!important;
+  font-size:13px!important;line-height:1.6!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-n{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool{
+  display:inline-flex!important;align-items:center;gap:5px;flex:none;
+  background:var(--dsh-code)!important;border:1px solid var(--dsh-line)!important;border-radius:6px!important;
+  padding:1px 7px!important;font-family:inherit!important;font-size:11.5px!important;font-weight:600!important;
+  color:var(--dsh-dim)!important;white-space:nowrap;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool::before{content:none!important;display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool .ti{
+  display:inline-block!important;font-size:11.5px;line-height:1;color:inherit!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-tool.bad{
+  color:var(--err)!important;background:var(--err-bg)!important;border-color:var(--err-bd)!important;
+}
+/* 分类色：读 / 写 / 改 / 执行 / 子智能体 / 联网 */
+html[data-theme="su"] .live-box .step[data-cat="read"] .step-tool{background:#eef4ff!important;border-color:#dbe7ff!important;color:#2f63d6!important}
+html[data-theme="su"] .live-box .step[data-cat="write"] .step-tool{background:#ecf8f1!important;border-color:#d6efe0!important;color:#1f8a57!important}
+html[data-theme="su"] .live-box .step[data-cat="edit"] .step-tool{background:#fff5e6!important;border-color:#f7e2bf!important;color:#b26a0a!important}
+html[data-theme="su"] .live-box .step[data-cat="run"] .step-tool{background:#f1edff!important;border-color:#e0d7ff!important;color:#6246c9!important}
+html[data-theme="su"] .live-box .step[data-cat="agent"] .step-tool{background:#e9f7fc!important;border-color:#cfebf5!important;color:#0b7f9e!important}
+html[data-theme="su"] .live-box .step[data-cat="web"] .step-tool{background:#fdeef6!important;border-color:#f5d9e8!important;color:#b23e7a!important}
+html[data-theme="mo"] .live-box .step[data-cat="read"] .step-tool{background:#182238!important;border-color:#263758!important;color:#8fa8ff!important}
+html[data-theme="mo"] .live-box .step[data-cat="write"] .step-tool{background:#14261e!important;border-color:#234235!important;color:#72d39f!important}
+html[data-theme="mo"] .live-box .step[data-cat="edit"] .step-tool{background:#2a2114!important;border-color:#47361f!important;color:#f0b45e!important}
+html[data-theme="mo"] .live-box .step[data-cat="run"] .step-tool{background:#201d34!important;border-color:#35305a!important;color:#ad9bff!important}
+html[data-theme="mo"] .live-box .step[data-cat="agent"] .step-tool{background:#12262c!important;border-color:#1f434d!important;color:#6ec9e0!important}
+html[data-theme="mo"] .live-box .step[data-cat="web"] .step-tool{background:#2a1822!important;border-color:#472a3a!important;color:#ef8bb9!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-file{
+  display:inline-flex!important;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow:hidden;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-arg{
+  font-family:ui-monospace,Consolas,"Courier New",monospace!important;
+  font-size:11.5px!important;color:var(--dsh-dim)!important;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;display:block;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .diff-badges{
+  flex:none;font-family:ui-monospace,Consolas,monospace;font-size:10.5px;display:inline-flex;align-items:center;gap:3px;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .diff-add{color:#2f9e6b!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .diff-del{color:#d9534f!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .diff-caret{color:var(--dsh-faint)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-sec{
+  display:inline-block!important;flex:none;margin-left:0!important;
+  font-size:10.5px!important;color:var(--dsh-faint)!important;font-variant-numeric:tabular-nums;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .dsh-step-state{
+  flex:none;width:15px;height:15px;border-radius:50%;display:inline-flex!important;align-items:center;justify-content:center;
+  background:rgba(47,158,107,.13);color:#2f9e6b;font-size:9px;font-weight:700;line-height:1;
+}
+html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:rgba(114,211,159,.13)}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .dsh-step-state.bad{
+  background:var(--err-bg);color:var(--err);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .dsh-step-caret{
+  flex:none;display:inline-block;width:10px;text-align:center;color:var(--dsh-faint);font-size:10px;
+  transition:transform .15s ease;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.open .dsh-step-caret{transform:rotate(90deg)}
+
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .dsh-step-detail{
+  display:none;margin:2px 8px 9px 8px!important;padding:10px 12px!important;
+  background:var(--dsh-code)!important;border:1px solid var(--dsh-line)!important;
+  border-left:2px solid var(--dsh-accent)!important;border-radius:0 10px 10px 0!important;
+  animation:dshDetailIn .14s ease-out;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.open .dsh-step-detail{display:block!important}
+@keyframes dshDetailIn{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-detail-top{
+  display:flex;align-items:center;gap:8px;margin-bottom:7px;
+  color:var(--dsh-faint);font-size:10.5px;font-family:ui-monospace,Consolas,monospace;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-call-chip{
+  background:var(--dsh-accent-soft);color:var(--dsh-accent);border-radius:5px;padding:1px 6px;font-weight:600;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-detail-spacer{flex:1}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-kv{
+  display:flex;align-items:baseline;gap:10px;padding:3px 0;font-size:12px;line-height:1.65;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-k{
+  flex:0 0 60px;color:var(--dsh-faint);font-size:11px;white-space:nowrap;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-v{
+  flex:1;min-width:0;color:var(--dsh-text);word-break:break-word;
+  font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:11.5px;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-field{margin-top:8px}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-detail-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:4px;
+  color:var(--dsh-dim);font-size:11.5px;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-detail-k{font-weight:600}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-detail-meta{
+  color:var(--dsh-faint);font-size:10px;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-diff-add{color:#2f9e6b!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-diff-del{color:#d9534f!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-pre{
+  margin:0;padding:8px 10px;background:var(--dsh-card);border:1px solid var(--dsh-line);border-radius:8px;
+  color:var(--dsh-text);font-family:ui-monospace,Consolas,"Courier New",monospace;
+  font-size:11.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;
+  max-height:340px;overflow:auto;tab-size:2;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-pre.bad{
+  color:var(--err);border-color:var(--err-bd);background:var(--err-bg);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-diff-pre{padding:6px 4px;white-space:normal}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-diff-pre .diff-line{
+  padding:0 6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;line-height:1.6;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-detail-empty{
+  color:var(--dsh-faint);font-size:11.5px;padding:2px 0;
+}
+
+/* 进行中的一行 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .spinner{
+  display:inline-block!important;width:6px;height:6px;border-radius:50%;flex:none;
+  background:var(--dsh-accent);animation:dshDotPulse 1.5s ease-in-out infinite;
+}
+@keyframes dshDotPulse{0%,100%{opacity:.35;transform:scale(.82)}50%{opacity:1;transform:scale(1)}}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-tool{
+  display:inline-flex!important;align-items:center;gap:5px;flex:none;
+  background:var(--dsh-accent-soft)!important;color:var(--dsh-accent)!important;
+  border:none!important;border-radius:6px!important;padding:1px 7px!important;
+  font-size:11.5px!important;font-weight:600!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-tool::before{content:none!important;display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-arg{
+  font-family:ui-monospace,Consolas,"Courier New",monospace!important;
+  font-size:11.5px!important;color:var(--dsh-faint)!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .step-sec{
+  display:inline-block!important;margin-left:auto!important;flex:none;
+  font-size:10.5px!important;color:var(--dsh-faint)!important;
+}
+
 /* ---------- 输入区：大圆角卡片 + 底部工具行 ---------- */
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer{
   background:transparent!important;border-top:none!important;box-shadow:none!important;
@@ -6584,19 +6739,22 @@ function planHtml(planText){
 var TOOL_ICONS = {
   think:        '◌',
   read_file:    '▤', read_lines: '☰', grep_file: '⌕', find_files: '⌕',
-  write_file:   '✎', append_file: '⊕', write_script: '⌨', set_line: '≣',
-  replace_in_file: '⇄', delete_path: '⌫',
-  list_dir:     '▦', make_dir: '⊞', move_path: '→', copy_path: '⧉',
-  run_cmd:      '▸', run_ps1: '▸', run_ps: '▸', run_bat: '▸', run_js: '▸',
-  web_search:   '⌕', web_fetch: '⇣', download_file: '↓',
+  write_file:   '✎', write_script: '✎', append_file: '⊕', set_line: '≣',
+  replace_in_file: '⇄', edit_file: '✎', patch_file: '≠', delete_path: '⌫',
+  delete_file:  '⌫', remove: '⌫', move_file: '→', move_path: '→', copy_file: '⧉', copy_path: '⧉',
+  list_dir:     '▦', make_dir: '⊞', rename: '→',
+  run_cmd:      '▸', run_command: '▸', shell: '▸',
+  run_ps1:      '▸', run_ps: '▸', run_bat: '▸', run_js: '▸',
+  web_search:   '⌕', web_fetch: '⇣', download_file: '↓', http_request: '↗',
   sys_info:     '⌂', env_get: '⌁', ps: '▥', kill_process: '⊗', now: '◷',
   syshelp:      '▤', help: '▤', win_doc: '▤', project_doc: '▤',
-  http_request: '↗', pdf_read: '▤', notify: '◉',
-  finish:       '✓', say: '·', rethink: '↻', plan: '☰',
+  pdf_read:     '▤', notify: '◉',
+  finish:       '✓', say: '·', note: '·', rethink: '↻', plan: '☰', answer: '✓',
   skill:        '◇', write_skill: '◇', json_format: '{}', csv_preview: '▦',
   hash_file:    '#', file_info: 'i', diff_files: '≠', zip_list: '▤',
   unzip:        '⇩', open_app: '↗', clipboard: '⧉', install: '⇩',
-  date_calc:    '◷', unit_convert: '⇄'
+  date_calc:    '◷', unit_convert: '⇄',
+  subagent:     '◈', split_task: '⑂'
 };
 function toolIcon(n){
   return TOOL_ICONS[String(n)] || '•';
@@ -6610,21 +6768,41 @@ function toolPhrase(tool, arg, step){
   switch (t){
     case 'think':       return '思考';
     case 'run_cmd':     case 'run_command': case 'shell':
-                        return '执行了命令';
-    case 'list_dir':    case 'ls':          return '查看了目录';
-    case 'make_dir':    case 'mkdir':       return '创建了目录';
-    case 'write_file':  case 'edit_file': case 'patch_file': case 'replace_in_file':
-                        return '已编辑文件';
-    case 'read_file':   case 'cat':         return '读取了文件';
-    case 'move_file':   case 'rename':      return '移动了文件';
-    case 'copy_file':                       return '复制了文件';
-    case 'delete_file': case 'remove':      return '删除了文件';
-    case 'unzip':                           return '解压了文件';
-    case 'note':                            return '播报进度';
-    case 'http_request':                    return '请求了接口';
-    case 'pdf_read':                        return '读取了 PDF';
-    case 'notify':                          return '提醒了你';
-    case 'answer':                          return '回答你';
+                        return '运行命令';
+    case 'run_ps1':     case 'run_ps':      case 'run_bat':  case 'run_js':
+                        return '运行脚本';
+    case 'list_dir':    case 'ls':          return '查看目录';
+    case 'make_dir':    case 'mkdir':       return '创建目录';
+    case 'write_file':  return '写入文件';
+    case 'write_script': case 'write_skill': return '写入脚本';
+    case 'append_file': return '追加内容';
+    case 'set_line':    return '改写文件';
+    case 'edit_file':   case 'patch_file':  case 'replace_in_file':
+                        return '改写文件';
+    case 'read_file':   case 'cat':         return '读取文件';
+    case 'read_lines':                      return '读取文本';
+    case 'grep_file':                       return '搜索内容';
+    case 'find_files':                      return '查找文件';
+    case 'file_info':                       return '读取文件信息';
+    case 'hash_file':                       return '计算文件哈希';
+    case 'diff_files':                      return '比较文件';
+    case 'move_file':   case 'move_path':   case 'rename':      return '移动文件';
+    case 'copy_file':   case 'copy_path':                       return '复制文件';
+    case 'delete_path': case 'delete_file': case 'remove':      return '删除文件';
+    case 'unzip':                           return '解压文件';
+    case 'zip_list':                        return '查看压缩包';
+    case 'note':        case 'say':         return '进度播报';
+    case 'web_search':  return '搜索网络';
+    case 'web_fetch':   return '读取网页';
+    case 'download_file': return '下载文件';
+    case 'http_request': return '请求接口';
+    case 'pdf_read':    return '读取 PDF';
+    case 'notify':      return '提醒你';
+    case 'answer':      return '回答你';
+    case 'subagent':    return '子智能体';
+    case 'split_task':  return '拆分任务';
+    case 'skill':       return '调用技能';
+    case 'plan':        return '任务清单';
     case 'finish':
       if (step && step.ok === false){
         var obs = String(step.obs || '');
@@ -6636,6 +6814,286 @@ function toolPhrase(tool, arg, step){
       return '最终回答 · 任务结束';
     default: return t || '?';
   }
+}
+
+/* 工具分类：DSH 视图里用颜色和标签区分读、写、改、执行、子智能体等。 */
+function toolCategory(tool){
+  var t = String(tool || '');
+  if (/^(read_file|cat|read_lines|list_dir|ls|grep_file|find_files|file_info|hash_file|diff_files|zip_list|pdf_read)$/.test(t)) return 'read';
+  if (/^(write_file|write_script|write_skill|append_file)$/.test(t)) return 'write';
+  if (/^(replace_in_file|edit_file|patch_file|set_line|make_dir|mkdir|delete_path|delete_file|remove|move_path|move_file|rename|copy_path|copy_file|unzip)$/.test(t)) return 'edit';
+  if (/^(run_cmd|run_command|shell|run_ps1|run_ps|run_bat|run_js|ps|kill_process)$/.test(t)) return 'run';
+  if (/^(subagent|split_task)$/.test(t)) return 'agent';
+  if (/^(web_search|web_fetch|download_file|http_request)$/.test(t)) return 'web';
+  if (t === 'plan' || t === 'rethink') return 'plan';
+  if (t === 'note' || t === 'say' || t === 'notify' || t === 'finish' || t === 'answer') return 'note';
+  return 'meta';
+}
+
+function subagentActionLabel(a){
+  var s = String(a || '');
+  switch (s){
+    case 'start': return '创建';
+    case 'order': return '下令';
+    case 'status': return '查看状态';
+    case 'list': return '列出';
+    case 'stop': return '停用';
+    case 'close': return '关闭';
+    default: return s || '子智能体';
+  }
+}
+
+/* 解析 step.raw 里的模型调用参数。raw 通常是：
+   [{"id":"...","name":"write_file","arguments":"{\"path\":\"...\",\"content\":\"...\"}"}]
+   历史记录里可能没有 raw，就拿 step.arg / note / obs 兜底。 */
+function parseStepRaw(s){
+  var calls = [], raw = s && s.raw;
+  if (raw){
+    var arr = raw;
+    if (typeof raw === 'string'){
+      try { arr = JSON.parse(raw); } catch(e){ arr = null; }
+    }
+    if (arr){
+      if (Array.isArray(arr)) calls = arr;
+      else if (arr && (arr.name || arr.function)) calls = [arr];
+    }
+  }
+  var want = String((s && s.tool) || '');
+  var picked = null;
+  for (var i = 0; i < calls.length; i++){
+    var c = calls[i] || {};
+    var nm = String(c.name || (c.function && c.function.name) || '');
+    if (nm === want){ picked = c; break; }
+  }
+  if (!picked && calls.length) picked = calls[0];
+  var args = {}, rawArgs = '';
+  if (picked){
+    var a = picked.arguments;
+    if (typeof a === 'string'){
+      rawArgs = a;
+      try {
+        var pa = JSON.parse(a);
+        if (pa && typeof pa === 'object') args = pa;
+        else args = { value: pa };
+      } catch(e){ args = { _raw: a }; }
+    } else if (a && typeof a === 'object'){
+      args = a;
+      try { rawArgs = JSON.stringify(a); } catch(e){ rawArgs = ''; }
+    }
+  }
+  return { calls: calls, call: picked, args: args, rawArgs: rawArgs, raw: String(raw || '') };
+}
+
+function valText(v){
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  try { return JSON.stringify(v, null, 2); } catch(e){ return String(v); }
+}
+
+function dshArgSummary(s, tool, args){
+  var a = args || {}, t = String(tool || '');
+  var pick = function(){ for (var i = 0; i < arguments.length; i++){ var v = arguments[i]; if (v !== undefined && v !== null && String(v) !== '') return String(v); } return ''; };
+  switch (t){
+    case 'write_file': case 'write_script': case 'write_skill': case 'append_file':
+    case 'replace_in_file': case 'edit_file': case 'patch_file': case 'set_line':
+    case 'read_file': case 'cat': case 'read_lines': case 'delete_path': case 'delete_file':
+    case 'remove': case 'file_info': case 'hash_file': case 'pdf_read': case 'zip_list':
+      return pick(a.path, a.file, a.filename, s.arg);
+    case 'list_dir': case 'make_dir': case 'mkdir': case 'find_files': case 'grep_file':
+      return pick(a.dir, a.path, a.pattern, a.query, s.arg);
+    case 'move_path': case 'move_file': case 'copy_path': case 'copy_file': case 'rename':
+      var src = pick(a.src, a.from, a.path, a.file, s.arg);
+      var dst = pick(a.dst, a.to, a.target, a.dest);
+      return dst ? (src + ' → ' + dst) : src;
+    case 'run_cmd': case 'run_command': case 'shell':
+      return pick(a.command, a.cmd, s.arg);
+    case 'run_ps1': case 'run_ps': case 'run_bat': case 'run_js':
+      var sc = pick(a.script, a.path, a.file, s.arg);
+      var av = a.args || a.arguments || a.params || '';
+      if (av && typeof av !== 'string') av = JSON.stringify(av);
+      return (sc + (av ? ' ' + av : '')).trim();
+    case 'web_search':
+      return pick(a.query, a.q, s.arg);
+    case 'web_fetch': case 'http_request': case 'download_file':
+      return pick(a.url, a.uri, a.src, s.arg);
+    case 'subagent':
+      var act = subagentActionLabel(a.action || '');
+      var nm = pick(a.name);
+      var msg = pick(a.message);
+      var role = pick(a.role);
+      var pieces = [];
+      if (act) pieces.push(act);
+      if (nm) pieces.push(nm);
+      if (msg) pieces.push(msg);
+      else if (role) pieces.push(role);
+      var out = pieces.join(' · ');
+      if (!nm && !a.action && s.note){
+        var mm = String(s.note).match(/子智能体「([^」]+)」/);
+        if (mm) out = '子智能体 · ' + mm[1];
+      }
+      return out || s.arg || '';
+    case 'skill':
+      return pick(a.command, a.name, a.args, s.arg);
+    case 'plan':
+      if (s.arg) return s.arg;
+      if (a.steps){
+        var n = String(a.steps).split(/\r?\n/).filter(function(x){ return x.trim(); }).length;
+        return n + ' 步';
+      }
+      return '';
+    case 'finish':
+      return s.arg || (s.final === false ? '阶段汇报' : '最终回答');
+    default:
+      if (s.arg) return String(s.arg);
+      var keys = Object.keys(a);
+      for (var i = 0; i < keys.length; i++){
+        if (keys[i].charAt(0) !== '_' && a[keys[i]] !== '' && a[keys[i]] != null) return valText(a[keys[i]]);
+      }
+      return '';
+  }
+}
+
+function stepDisplayMeta(s){
+  var tool = String((s && s.tool) || '?');
+  var parsed = parseStepRaw(s);
+  var label = toolPhrase(tool, '', s);
+  var arg = dshArgSummary(s, tool, parsed.args);
+  var errText = String((s && (s.obs || s.note)) || '');
+  var warn = (s && s.ok === false) || /(^|\n)\s*(错误|出错|Exception|Error|失败)/i.test(errText);
+  return {
+    tool: tool, args: parsed.args, parsed: parsed, rawArgs: parsed.rawArgs,
+    label: label, cat: toolCategory(tool), arg: arg, warn: !!warn
+  };
+}
+
+/* DSH 命令详情：点开 step 后显示模型实际写的参数、写入内容、返回和 diff。 */
+function dshDetailHtml(s, meta){
+  if (!meta) meta = stepDisplayMeta(s);
+  var tool = meta.tool, args = meta.args || {}, parts = [];
+  var KEY_ZH = {
+    path: '路径', file: '文件', filename: '文件名', dir: '目录', src: '来源', dst: '目标',
+    from: '从', to: '到', target: '目标', action: '动作', name: '名称', role: '职责',
+    command: '命令', cmd: '命令', script: '脚本', args: '参数', arguments: '参数',
+    query: '搜索词', q: '搜索词', url: '地址', uri: '地址', method: '方法',
+    pattern: '匹配', offset: '起始行', limit: '行数', line: '行号', count: '数量',
+    old: '旧内容', new: '新内容', oldText: '旧内容', newText: '新内容',
+    content: '内容', steps: '步骤清单', message: '指令', text: '文本', value: '值',
+    answer: '回答', final: '最终回答', language: '语言', timeout: '超时', mode: '模式'
+  };
+  var CODE_KEYS = { content:1, old:1, new:1, oldText:1, newText:1, message:1, steps:1, command:1, cmd:1, args:1, arguments:1, text:1, code:1, script:1 };
+  var ORDER = ['path','file','filename','dir','src','dst','from','to','action','name','role','command','cmd','script','args','arguments','pattern','query','q','url','uri','method','offset','limit','line','count','old','new','oldText','newText','content','steps','message','text','value','answer','language','timeout','mode'];
+  var seen = {};
+
+  function addKV(k, v){
+    var sv = valText(v).trim();
+    if (!sv) return;
+    parts.push('<div class="dsh-kv"><span class="dsh-k">' + esc(KEY_ZH[k] || k) + '</span><span class="dsh-v">' + esc(sv) + '</span></div>');
+  }
+  function addPre(label, v, bad){
+    var sv = valText(v);
+    if (!sv) return;
+    var truncated = false;
+    if (sv.length > 20000){ sv = sv.slice(0, 20000) + '\n…（内容过长，已截断）'; truncated = true; }
+    var lines = sv.split(/\r?\n/).length;
+    var right = lines + ' 行 · ' + sv.length + ' 字符' + (truncated ? ' · 已截断' : '');
+    parts.push('<div class="dsh-field"><div class="dsh-detail-head"><span class="dsh-detail-k">' + esc(label) + '</span>' +
+      '<span class="dsh-detail-meta">' + esc(right) + '</span></div>' +
+      '<pre class="dsh-pre' + (bad ? ' bad' : '') + '">' + esc(sv) + '</pre></div>');
+  }
+  function addRawNote(text, label, bad){
+    addPre(label || '返回', text, bad);
+  }
+  function fieldLabel(k, v){
+    if (k === 'content'){
+      if (tool === 'write_file' || tool === 'write_script' || tool === 'append_file') return '写入内容';
+      if (tool === 'http_request') return '请求体';
+      if (tool === 'note' || tool === 'say') return '播报内容';
+      return '内容';
+    }
+    return KEY_ZH[k] || k;
+  }
+  function addField(k, v){
+    if (v === undefined || v === null || v === '') return;
+    var sv = valText(v).trim();
+    if (!sv) return;
+    var lbl = fieldLabel(k, v);
+    if (k === 'action' && tool === 'subagent'){
+      addKV('动作', subagentActionLabel(sv) + '（' + sv + '）');
+      return;
+    }
+    if (CODE_KEYS[k] || sv.length > 90 || sv.indexOf('\n') >= 0) addPre(lbl, v);
+    else addKV(k, v);
+  }
+
+  if (args && args._raw){
+    addPre('原始参数', args._raw);
+  } else {
+    var used = {};
+    for (var i = 0; i < ORDER.length; i++){
+      var k = ORDER[i];
+      if (Object.prototype.hasOwnProperty.call(args, k)){
+        used[k] = true;
+        addField(k, args[k]);
+      }
+    }
+    var rest = Object.keys(args);
+    for (var j = 0; j < rest.length; j++){
+      var rk = rest[j];
+      if (used[rk] || rk.charAt(0) === '_') continue;
+      addField(rk, args[rk]);
+    }
+  }
+
+  // 有些步骤不在 raw 里带参数（历史记录、或特殊工具），用已有字段补齐。
+  if (!parts.length){
+    if (tool === 'plan' && s.plan) addPre('步骤清单', s.plan);
+    else if ((tool === 'note' || tool === 'say') && (s.note || s.content)) addPre('播报内容', s.note || s.content);
+    else if (tool === 'think' && (s.think || s.note)) addPre('思考', s.think || s.note);
+    else if (tool === 'subagent' && s.note) addPre('子智能体', s.note);
+    else if (s.arg) addKV('arg', s.arg);
+  }
+
+  // 返回内容 / 错误信息
+  var ret = s.obs || '';
+  if (tool === 'finish' && s.note){
+    var nlab = (s.ok === false) ? '被退回的草稿（未采用）' : (s.final === false ? '阶段汇报内容（任务继续）' : '最终回答');
+    addPre(nlab, s.note, meta.warn);
+  } else if ((tool === 'subagent' || tool === 'plan') && !ret && s.note){
+    ret = s.note;
+  } else if ((tool === 'note' || tool === 'say') && !ret && s.note && !args.content){
+    ret = s.note;
+  }
+  if (ret){
+    var rlab = meta.warn ? '出错' : '返回';
+    if (tool === 'subagent' && !s.obs) rlab = '子智能体返回';
+    if (tool === 'finish' && s.ok === false) rlab = '退回原因';
+    addRawNote(ret.replace(/^上一条 finish 未采用：/, ''), rlab, meta.warn);
+  }
+
+  // 文件改动 diff
+  if (s.diff && (s.diff.add || s.diff.del) && s.diff.lines){
+    var dh = diffBodyHtml(s.diff);
+    if (dh){
+      parts.push('<div class="dsh-field"><div class="dsh-detail-head"><span class="dsh-detail-k">文件改动</span>' +
+        '<span class="dsh-detail-meta"><span class="dsh-diff-add">+' + (s.diff.add || 0) + '</span> ' +
+        '<span class="dsh-diff-del">-' + (s.diff.del || 0) + '</span></span></div>' +
+        '<pre class="dsh-pre dsh-diff-pre">' + dh + '</pre></div>');
+    }
+  }
+
+  // 调用的思考摘要（如果这一步带 think）
+  if (s.think && tool !== 'think'){
+    addPre('模型思考', s.think);
+  }
+
+  var top = '<div class="dsh-detail-top"><span class="dsh-call-chip">' + esc(tool) + '</span>' +
+    (s.n !== undefined && s.n !== null && s.n !== '' ? '<span>第 ' + esc(s.n) + ' 步</span>' : '') +
+    (s.tok ? '<span>' + esc(s.tok) + ' tok</span>' : '') +
+    '<span class="dsh-detail-spacer"></span><span>再点收起</span></div>';
+  if (!parts.length){
+    parts.push('<div class="dsh-detail-empty">这一步没有记录到更多参数或返回。</div>');
+  }
+  return '<div class="dsh-step-detail"><div class="dsh-detail-inner">' + top + parts.join('') + '</div></div>';
 }
 
 function diffBodyHtml(s){
@@ -6717,12 +7175,14 @@ function thinkFmt(s){
      true      → 全文展开（跑的时候要能一路看见它在想什么） */
 function stepHtml(s, thinkMode){
   var bad = (s.ok === false);
-  var tool = String(s.tool || '?');
-  var arg = String(s.arg || '');
-  var phrase = toolPhrase(tool, arg, s);
+  var meta = stepDisplayMeta(s);
+  var tool = meta.tool;
+  var arg = meta.arg || String(s.arg || '');
+  var phrase = meta.label;
   var nKey = String(s.n || 0);
   // 用户手动收起过的步骤：重建 DOM 后照样保持收起（不然一轮播报/新步骤就弹回来）
   var stepClosed = !!(window.__stepClosed && window.__stepClosed[nKey]);
+  var stepOpen = !!(window.__stepOpen && window.__stepOpen[nKey]);
 
   // ① 想什么（独立一块，和「做了什么」分开）
   // 原来 think 挤在「做了什么」那个灰条里，和工具名、参数混成一行，
@@ -6770,6 +7230,8 @@ function stepHtml(s, thinkMode){
       '</span>' : '') +
     '<span style="flex:1"></span>' +
     '<span class="step-sec">' + fmtTime(s.sec) + '</span>' +
+    '<span class="dsh-step-state' + (meta.warn ? ' bad' : '') + '">' + (meta.warn ? '!' : '✓') + '</span>' +
+    '<span class="dsh-step-caret">▸</span>' +
     '</div></div>';
 
   // ③ 返回了什么
@@ -6799,10 +7261,11 @@ function stepHtml(s, thinkMode){
   }
   var obs = body ? ('<div class="step-obs-wrap' + (bad?' bad':'') + '">' + body + '</div>') : '';
 
-  var stepOpen = !!(window.__stepOpen && window.__stepOpen[nKey]);
+  var dshDetail = dshDetailHtml(s, meta);
   return '<div class="step ' + (bad ? 'bad' : 'ok') + (stepClosed ? ' ucollapsed' : '') +
     (stepOpen && !stepClosed ? ' open' : '') +
-    '" data-sn="' + esc(nKey) + '">' + act + think + diffHtml(s) + obs + '</div>';
+    '" data-sn="' + esc(nKey) + '" data-cat="' + esc(meta.cat) + '" data-tool="' + esc(tool) + '">' +
+    act + dshDetail + think + diffHtml(s) + obs + '</div>';
 }
 
 /* 跑着的思考块可能比可视区高：每次重绘后把滚动条压到底，
