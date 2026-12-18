@@ -367,6 +367,28 @@ function Invoke-EditorReplace {
     return (($results -join "`n") + "`n共改 $changed 个文件。改完可 run 或 finish。")
 }
 
+# 模型有时会在 command 里把脚本自己又写一遍：
+#   path=calc.ps1、command=".\calc.ps1 -operation add 12 3"
+# 直接拼到 & 'calc.ps1' 后面会变成多传一个位置参数，结果算出 .\calc.ps112。
+# 这里剥掉开头的脚本路径（支持 & 调用符、引号、./ .\ 或裸文件名），只留参数。
+function Remove-EditorSelfInvocation {
+    param([string]$Command, [string]$Full, [string]$Rel)
+    $c = $Command.Trim()
+    if (-not $c) { return '' }
+    $c = $c -replace '^&\s*', ''
+    $leaf = [IO.Path]::GetFileName($Full)
+    $cands = @($Full, $Rel, $leaf, ('.\' + $Rel), ('./' + $Rel), ('.\' + $leaf), ('./' + $leaf))
+    $sq = [string][char]39
+    foreach ($cand in $cands) {
+        if ([string]::IsNullOrWhiteSpace($cand)) { continue }
+        $q = [regex]::Escape($cand.Trim())
+        $pat = '^(?:"' + $q + '"|' + $sq + $q + $sq + '|' + $q + ')(?:\s+|$)(.*)$'
+        $m = [regex]::Match($c, $pat, 'IgnoreCase')
+        if ($m.Success) { return $m.Groups[1].Value.Trim() }
+    }
+    return $c
+}
+
 function Invoke-EditorRun {
     param($Action)
     $paths = @(Get-EditorPathList $Action)
@@ -375,22 +397,25 @@ function Invoke-EditorRun {
     if (-not (Test-Path -LiteralPath $full)) { throw "文件不存在：$(Get-RelDisplay $full)" }
     if (Test-Path -LiteralPath $full -PathType Container) { throw "这是目录，不是可运行文件：$(Get-RelDisplay $full)" }
     $ext = [IO.Path]::GetExtension($full).ToLowerInvariant()
-    $args = [string]$Action.command
-    if ([string]::IsNullOrWhiteSpace($args)) { $args = [string]$Action.find }
-    if ([string]::IsNullOrWhiteSpace($args)) { $args = [string]$Action.args }
     $rel = Get-RelDisplay $full
+    $runArgs = [string]$Action.command
+    if (-not [string]::IsNullOrWhiteSpace($runArgs)) {
+        $runArgs = Remove-EditorSelfInvocation -Command $runArgs -Full $full -Rel $rel
+    }
+    if ([string]::IsNullOrWhiteSpace($runArgs)) { $runArgs = [string]$Action.find }
+    if ([string]::IsNullOrWhiteSpace($runArgs)) { $runArgs = [string]$Action.args }
     $info = Get-FileTypeInfo $full
 
     if ($ext -eq '.ps1') {
         $scriptText = Read-AiFileTextSafe $full
         $risk = Test-ScriptSafety -Code $scriptText
         if ($risk) { throw ('这个脚本被安全策略拒绝，没有执行：' + $risk) }
-        if ($scriptText -match '(?im)^\s*param\s*\(' -and [string]::IsNullOrWhiteSpace($args)) {
+        if ($scriptText -match '(?im)^\s*param\s*\(' -and [string]::IsNullOrWhiteSpace($runArgs)) {
             throw '这个脚本有 param()，必须用 command 传参数；空跑参数全是 null，不能当成功。'
         }
         $inner = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; & ''' +
                  ($full -replace "'", "''") + ''''
-        if (-not [string]::IsNullOrWhiteSpace($args)) { $inner += ' ' + $args }
+        if (-not [string]::IsNullOrWhiteSpace($runArgs)) { $inner += ' ' + $runArgs }
         $cmdLine = New-EncodedCommandLine $inner
         return Invoke-ChildScript -FilePath 'powershell.exe' -CommandLine $cmdLine -Label "run $rel"
     }
@@ -400,7 +425,7 @@ function Invoke-EditorRun {
         $cp = if ($isUtf8) { '65001' } else { '936' }
         $enc = if ($isUtf8) { [Text.Encoding]::UTF8 } else { [Text.Encoding]::GetEncoding(936) }
         $line = '/c chcp ' + $cp + '>nul & "' + $full + '"'
-        if (-not [string]::IsNullOrWhiteSpace($args)) { $line += ' ' + $args }
+        if (-not [string]::IsNullOrWhiteSpace($runArgs)) { $line += ' ' + $runArgs }
         return Invoke-ChildScript -FilePath 'cmd.exe' -CommandLine $line -Enc $enc -Label "run $rel"
     }
     if ($ext -eq '.py') {
@@ -419,7 +444,7 @@ function Invoke-EditorRun {
         }
         if (-not $exe) { throw '本机找不到 Python（python / py）。先用 install 安装，或改用 run_python。' }
         $cmdLine = $prefix + ' "' + $full + '"'
-        if (-not [string]::IsNullOrWhiteSpace($args)) { $cmdLine += ' ' + $args }
+        if (-not [string]::IsNullOrWhiteSpace($runArgs)) { $cmdLine += ' ' + $runArgs }
         return Invoke-ChildScript -FilePath $exe -CommandLine $cmdLine -Label "run $rel"
     }
     if ($ext -in @('.js','.mjs','.cjs')) {
@@ -429,7 +454,7 @@ function Invoke-EditorRun {
         $node = Get-Command 'node' -ErrorAction SilentlyContinue
         if (-not $node -or -not $node.Source) { throw '本机找不到 Node.js；用 run_js（WSH/JScript）或 install 安装 Node。' }
         $cmdLine = '"' + $full + '"'
-        if (-not [string]::IsNullOrWhiteSpace($args)) { $cmdLine += ' ' + $args }
+        if (-not [string]::IsNullOrWhiteSpace($runArgs)) { $cmdLine += ' ' + $runArgs }
         return Invoke-ChildScript -FilePath $node.Source -CommandLine $cmdLine -Label "run $rel"
     }
     if ($ext -eq '.sh') {
@@ -442,7 +467,7 @@ function Invoke-EditorRun {
         }
         if (-not $bashPath) { throw '本机找不到 bash（Git Bash）；不能运行 .sh。' }
         $cmdLine = '"' + $full + '"'
-        if (-not [string]::IsNullOrWhiteSpace($args)) { $cmdLine += ' ' + $args }
+        if (-not [string]::IsNullOrWhiteSpace($runArgs)) { $cmdLine += ' ' + $runArgs }
         return Invoke-ChildScript -FilePath $bashPath -CommandLine $cmdLine -Label "run $rel"
     }
     if ($ext -eq '.exe') {
@@ -452,7 +477,7 @@ function Invoke-EditorRun {
         }
         # 原生 Windows 程序通常按系统 ANSI 输出；中文机器用 936，避免控制台乱码。
         $enc = [Text.Encoding]::GetEncoding(0)
-        return Invoke-ChildScript -FilePath $full -CommandLine $args -Enc $enc -Label "run $rel"
+        return Invoke-ChildScript -FilePath $full -CommandLine $runArgs -Enc $enc -Label "run $rel"
     }
     if ($ext -eq '.json') {
     $jsonText = Read-AiFileTextSafe $full

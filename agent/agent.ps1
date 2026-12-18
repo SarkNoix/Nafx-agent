@@ -486,6 +486,16 @@ function StreamPiece {
 # 其他 .//xxx ... ./xxx 当通用文本块。未闭合的块吃到下一个块开头/文本结尾。
 # 关键：这里只解析「完整一轮模型输出」，不会在流式看到 ./answer 时就中途掐断；
 # 模型可能说完 answer 还继续吐内容，必须等整轮 end 后再决定收尾。
+function Remove-OrphanClosingTags {
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    # 模型经常不写开标签，直接输出 ./note、./finish 当分隔/收尾：
+    # 这些孤立闭合标记不能原样落进会话气泡。
+    $out = [regex]::Replace($Text, '(?m)^[ \t]*\./(?:think|thinking|reason|note|answer|final|reply|finish)[ \t]*(?:\r?\n|$)', '')
+    $out = [regex]::Replace($out, '[ \t]*\./(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])[ \t]*', '')
+    return $out.Trim()
+}
+
 function Get-OutputTagBlocks {
     param([string]$Text)
     $blocks = @()
@@ -495,12 +505,12 @@ function Get-OutputTagBlocks {
         $rest = $Text.Substring($pos)
         $m = [regex]::Match($rest, '\.//([A-Za-z0-9_\-\u4e00-\u9fff]+)')
         if (-not $m.Success) {
-            $tail = $rest.Trim()
+            $tail = Remove-OrphanClosingTags $rest
             if ($tail) { $blocks += [pscustomobject]@{ type = 'text'; text = $tail; closed = $true } }
             break
         }
         if ($m.Index -gt 0) {
-            $pre = $rest.Substring(0, $m.Index).Trim()
+            $pre = Remove-OrphanClosingTags ($rest.Substring(0, $m.Index))
             if ($pre) { $blocks += [pscustomobject]@{ type = 'text'; text = $pre; closed = $true } }
         }
         $tagType = $m.Groups[1].Value.ToLowerInvariant()
@@ -523,7 +533,7 @@ function Get-OutputTagBlocks {
             $body = $afterOpen
             $pos = $Text.Length
         }
-        $body = $body.Trim()
+        $body = Remove-OrphanClosingTags $body
         if ($body) {
             $blocks += [pscustomobject]@{ type = $tagType; text = $body; closed = $closed }
         }
