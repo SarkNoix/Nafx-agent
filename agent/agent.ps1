@@ -438,8 +438,16 @@ $script:StreamSeq  = 0
 # 上一次已经吐过的参数指纹，防止同一条工具调用被重复播报
 $script:lastArgTool = ''
 $script:lastArgLen  = -1
+# 流式写入句柄：以前每个 token 都 Open/Flush/Close 一次 stream.jsonl，
+# 一条几百 token 的回复就是几百次开关文件，白烧 I/O。
+# 改成进程内复用同一个 FileStream（AutoFlush 仍然逐片落盘，面板照常实时读到）。
+$script:StreamWriter = $null
 function Reset-Stream {
     try {
+        if ($script:StreamWriter) {
+            try { $script:StreamWriter.Close() } catch { }
+            $script:StreamWriter = $null
+        }
         [IO.File]::WriteAllText($script:StreamFile, '', (New-Object Text.UTF8Encoding($false)))
         $script:StreamSeq = 0
         # 指纹也要清。不然新任务第一次调 write_file，
@@ -464,13 +472,18 @@ function StreamPiece {
     try {
         $ev = [pscustomobject]@{ seq = $script:StreamSeq; kind = $Kind; text = $Text }
         $line = (ConvertTo-Json -InputObject $ev -Depth 4 -Compress) + "`n"
-        $fs = [IO.File]::Open($script:StreamFile, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
-        try {
-            $b = [Text.Encoding]::UTF8.GetBytes($line)
-            $fs.Write($b, 0, $b.Length)
-            $fs.Flush()
-        } finally { $fs.Close() }
-    } catch { }
+        if (-not $script:StreamWriter) {
+            $fs = [IO.File]::Open($script:StreamFile, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+            $sw = New-Object System.IO.StreamWriter($fs, (New-Object Text.UTF8Encoding($false)))
+            $sw.AutoFlush = $true
+            $script:StreamWriter = $sw
+        }
+        $script:StreamWriter.Write($line)
+    } catch {
+        # 句柄失效就丢掉，下一片重开，别让一次异常把整轮流都掐死
+        try { if ($script:StreamWriter) { $script:StreamWriter.Close() } } catch { }
+        $script:StreamWriter = $null
+    }
 }
 
 # 解析模型的直出文本块：
