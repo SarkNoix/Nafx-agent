@@ -2077,6 +2077,10 @@ header button,.side-actions button{
 }
 .st-body.st-tool{color:#d9a441;}
 .st-body.st-text{color:var(--code-fg);}
+/* 文本块流类型：think 内部思考 / note 进度播报 / answer 最终答复 */
+.st-body.st-think{color:var(--dim);font-style:italic;}
+.st-body.st-note{color:var(--fg);}
+.st-body.st-answer{color:var(--code-fg);}
 .st-caret{
   display:inline-block;color:var(--accent);
   animation:blink 1s step-end infinite;
@@ -2086,6 +2090,9 @@ header button,.side-actions button{
 [data-theme="glass"] .st-body{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.2);}
 [data-theme="glass"] .st-body.st-tool{color:#ffe0a3;}
 [data-theme="glass"] .st-body.st-text{color:rgba(255,255,255,.92);}
+[data-theme="glass"] .st-body.st-think{color:rgba(255,255,255,.72);}
+[data-theme="glass"] .st-body.st-note{color:rgba(255,255,255,.92);}
+[data-theme="glass"] .st-body.st-answer{color:rgba(255,255,255,.96);}
 [data-theme="glass"] .st-label{color:rgba(255,255,255,.8);}
 @media(prefers-reduced-motion:reduce){.st-caret{animation:none}}
 
@@ -4811,6 +4818,10 @@ html[data-theme="mo"] .empty::before{
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-row{padding:7px 10px!important;font-size:11.5px!important;color:var(--dsh-dim)!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body{font-size:11px!important;color:var(--dsh-dim)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-think{color:var(--dsh-faint)!important;font-style:italic}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-note{color:var(--dsh-text)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-answer{color:var(--dsh-text)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-body.st-tool{color:var(--dsh-dim)!important}
 
 /* ---------- 输入区：大圆角卡片 + 底部工具行 ---------- */
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer{
@@ -7077,6 +7088,11 @@ function taskReasonTag(st){
    拼起来就是完整参数 —— 这正是模型一个字一个字写出来的样子。 */
 var streamText = '';
 var streamKind = '';
+// 文本块协议的前端解析状态（agent 在流里写的是含 .//xxx / ./xxx 标记的原始文本）：
+//   streamTag = 当前所在的块名（小写），'' 表示在块外
+//   streamBuf = 暂存可能是半个标记的尾巴（标记被 token 切成两半时别漏到界面上）
+var streamTag = '';
+var streamBuf = '';
 // 最后一次「真的收到模型输出」的时间戳。
 // 浮窗靠它判断到底在不在输出 —— 只看 status=running 会出问题：
 // 进程卡住/死掉时 status 可能还停在 running，浮窗就一直挂着「正在输出」。
@@ -7094,6 +7110,8 @@ function resetStream(){
   streamSeq = 0;
   streamText = '';
   streamKind = '';
+  streamTag = '';
+  streamBuf = '';
   lastStreamAt = 0;
   stNode = null;
   if (streamHideTimer) { clearTimeout(streamHideTimer); streamHideTimer = null; }
@@ -7125,6 +7143,8 @@ function hideStreamSoon(){
     if (el) { var t0 = el.querySelector('.st-txt'); if (t0) t0.textContent = ''; }
     stNode = null;
     streamText = '';
+    streamTag = '';
+    streamBuf = '';
     // 不要把 streamSeq 清成 0：agent 的 seq 在一个任务内连续递增，
     // 清 0 之后新内容的 seq 会落在「已经收过」的区间里被去重丢掉。
     //streamSeq = 0;
@@ -7189,6 +7209,128 @@ function toggleInlineStream(e){
   if (tag) tag.textContent = el.classList.contains('open') ? '收起' : '展开';
 }
 
+/* 流类型 → 标签与配色。
+   agent 在流里写的是原始文本（含 .//think / .//note / .//answer / .//其他 文本块标记），
+   feedStreamText 会实时剥掉标记并按块切换 streamKind：
+     think=内部思考 → 正在思考，note/其他通用块 → 正在汇报，
+     answer=最终答复 → 正在回答，text=块外普通正文 → 正在回答，
+     tool=JSON 工具参数 → 正在生成工具调用。 */
+function streamKindInfo(kind){
+  switch (kind) {
+    case 'tool':   return { label: '正在生成工具调用', cls: 'st-tool' };
+    case 'think':  return { label: '正在思考', cls: 'st-think' };
+    case 'note':   return { label: '正在汇报', cls: 'st-note' };
+    case 'answer': return { label: '正在回答', cls: 'st-answer' };
+    default:       return { label: '正在回答', cls: 'st-text' };
+  }
+}
+
+/* 块名 → 流类型：think 单独一类，answer 单独一类，note 和其他 .//xxx 通用块都按「正在汇报」。 */
+function streamBlockKind(name){
+  var n = String(name || '').toLowerCase();
+  if (n === 'think') return 'think';
+  if (n === 'answer') return 'answer';
+  return 'note';
+}
+
+/* 往可见正文里追加一段：类型切换时补换行，别把 think/note/answer 糊成一行。 */
+function appendStreamVisible(kind, text){
+  if (!text) return;
+  if (kind === 'text') {
+    // 块与块之间残留的换行/空白不单独成段，避免界面上多出空行
+    if (!streamText) {
+      text = text.replace(/^[\r\n]+/, '');
+      if (!text) return;
+    } else if (streamText.charAt(streamText.length - 1) === '\n') {
+      if (/^\s+$/.test(text)) return;
+      text = text.replace(/^[\r\n]+/, '');
+      if (!text) return;
+    }
+  }
+  if (streamText && streamKind && kind !== streamKind &&
+      streamText.charAt(streamText.length - 1) !== '\n') {
+    streamText += '\n';
+  }
+  streamText += text;
+  streamKind = kind;
+  lastStreamAt = Date.now();
+}
+
+/* 实时解析文本块标记：.//name 开块、./name 闭块（闭合大小写不敏感）。
+   标记可能被模型切成几片到达（比如 '.' + '//ans' + 'wer'），
+   所以块外/块内都留一小段尾巴在 streamBuf 里，等下一片或整轮结束再吐。 */
+function feedStreamText(txt){
+  if (!txt) return;
+  streamBuf += txt;
+  var guard = 0;
+  while (streamBuf && guard++ < 500) {
+    if (!streamTag) {
+      var m = /\.\/\/([A-Za-z][A-Za-z0-9_-]*)/.exec(streamBuf);
+      if (!m) {
+        // 没找到开块标记：只保留可能是半个标记的尾巴（'.'、'./'、'.//xxx'），其余当正文吐出去
+        var dot = streamBuf.lastIndexOf('.');
+        var hold = 0;
+        if (dot >= 0) {
+          var tail = streamBuf.substring(dot);
+          if (tail.length <= 40 &&
+              (/^\.$/.test(tail) || /^\.\/$/.test(tail) || /^\.\/\/[A-Za-z0-9_-]*$/.test(tail))) {
+            hold = tail.length;
+          }
+        }
+        var flushN = streamBuf.length - hold;
+        if (flushN > 0) appendStreamVisible('text', streamBuf.substring(0, flushN));
+        streamBuf = hold > 0 ? streamBuf.substring(streamBuf.length - hold) : '';
+        break;
+      }
+      var idx = m.index, mLen = m[0].length;
+      if (idx > 0) appendStreamVisible('text', streamBuf.substring(0, idx));
+      if (idx + mLen >= streamBuf.length) {
+        // 名字可能还被切成两半（.//ans + wer）：等下一片再确认，先别当成完整块名
+        streamBuf = streamBuf.substring(idx);
+        break;
+      }
+      streamTag = m[1].toLowerCase();
+      streamBuf = streamBuf.substring(idx + mLen);
+      // 开块标记后紧跟的换行不算块内容
+      if (streamBuf.substring(0, 2) === '\r\n') streamBuf = streamBuf.substring(2);
+      else if (streamBuf.charAt(0) === '\n') streamBuf = streamBuf.substring(1);
+      continue;
+    }
+    // 块内：找闭合标记 ./name（闭合后不能紧跟名字字符，避免把 ./answers 误当 ./answer）
+    var target = './' + streamTag;
+    var low = streamBuf.toLowerCase();
+    var pos = -1, from = 0;
+    while (true) {
+      var p = low.indexOf(target, from);
+      if (p < 0) break;
+      var after = p + target.length;
+      if (after >= streamBuf.length || !/[A-Za-z0-9_-]/.test(streamBuf.charAt(after))) { pos = p; break; }
+      from = p + 1;
+    }
+    if (pos >= 0) {
+      if (pos > 0) appendStreamVisible(streamBlockKind(streamTag), streamBuf.substring(0, pos));
+      streamBuf = streamBuf.substring(pos + target.length);
+      streamTag = '';
+      continue;
+    }
+    // 没找到闭合：保留 len(target)-1 个字符，防止闭合标记被 token 边界切断
+    var keep = target.length - 1;
+    var emitN = streamBuf.length - keep;
+    if (emitN > 0) {
+      appendStreamVisible(streamBlockKind(streamTag), streamBuf.substring(0, emitN));
+      streamBuf = streamBuf.substring(emitN);
+    }
+    break;
+  }
+}
+
+/* 把暂存的尾巴吐出来（收到 tool 参数流、或任务已结束时调用）。 */
+function flushStreamParser(){
+  if (!streamBuf) return;
+  appendStreamVisible(streamTag ? streamBlockKind(streamTag) : 'text', streamBuf);
+  streamBuf = '';
+}
+
 function renderStream(){
   // 不在这里判断有没有内容 —— 回合在跑浮窗就该亮着，
   // 哪怕模型还在思考、一个字都没吐。空的时候写一句状态。
@@ -7223,12 +7365,12 @@ function renderStream(){
     else inl.appendChild(document.createTextNode(shown));
   }
   // 内嵌输出行的标签跟流类型走：写正文时是「正在回答」，
-  // 写工具参数时是「正在生成工具调用」—— 用户不用去读半截 JSON
-  // 也能知道模型此刻在写什么。右侧同步刷新累计字数。
+  // 写工具参数时是「正在生成工具调用」；文本块协议下 think/note/answer 各有标签
+  // —— 用户不用去读半截 JSON 也能知道模型此刻在写什么。右侧同步刷新累计字数。
+  var sm = streamKindInfo(streamKind);
   var lbl = document.querySelector('.live-stream .ls-label');
   if (lbl) {
-    var wantLbl = (streamKind === 'tool') ? '正在生成工具调用' : '正在回答';
-    if (lbl.textContent !== wantLbl) lbl.textContent = wantLbl;
+    if (lbl.textContent !== sm.label) lbl.textContent = sm.label;
   }
   var cnt = document.querySelector('.live-stream .ls-count');
   if (cnt) {
@@ -7243,8 +7385,14 @@ function renderStream(){
   // 配色只在类型变化时改，避免每帧改 class 触发样式重算
   var body = el.querySelector('.st-body');
   if (body) {
-    var want = (streamKind === 'tool') ? 'st-tool' : 'st-text';
-    if (body.className.indexOf(want) < 0) body.className = 'st-body ' + want;
+    var want = 'st-body ' + sm.cls;
+    if (body.className !== want) body.className = want;
+  }
+  // 素/墨主题的内嵌流式行也按类型换配色（保持 .ls-body 原有结构，只切 class）
+  var lsBody = document.querySelector('.live-stream .ls-body');
+  if (lsBody) {
+    var wantLs = 'ls-body ' + sm.cls;
+    if (lsBody.className !== wantLs) lsBody.className = wantLs;
   }
   // 自动滚到底，长输出时能看到最新的字
   if (body && body.scrollHeight > body.clientHeight) {
@@ -7283,10 +7431,33 @@ if (now - lastPull < 150) return;
           // 现在记一下已经收过的最大 seq，比它小的直接丢。
           var s = (typeof it.seq === 'number') ? it.seq : 0;
           if (s && s <= streamSeq) continue;
-          streamText += it.text || '';
-          streamKind = it.kind || 'text';
-          lastStreamAt = Date.now();
+          var k = it.kind || 'text';
+          var txt = it.text || '';
+          if (k === 'tool') {
+            // 工具参数流：先把文本块里暂存的尾巴吐完，再切到「正在生成工具调用」
+            flushStreamParser();
+            if (streamText && streamKind && streamKind !== 'tool' &&
+                streamText.charAt(streamText.length - 1) !== '\n') {
+              streamText += '\n';
+            }
+            streamText += txt;
+            streamKind = 'tool';
+            lastStreamAt = Date.now();
+          } else if (k !== 'text') {
+            // 兼容：agent 以后若直接发已分类的 kind（think/note/answer），同样按块类型显示
+            flushStreamParser();
+            var kk = (k === 'think') ? 'think' : ((k === 'answer') ? 'answer' : 'note');
+            appendStreamVisible(kk, txt);
+          } else {
+            // 普通文本流（含 .//xxx / ./xxx 原始标记）：实时剥掉标记并切换标签
+            feedStreamText(txt);
+          }
         }
+        renderStream();
+      }
+      // 任务已结束：把解析器里暂存的尾巴（半个标记/未闭合块）吐出来，别让最后几个字丢掉
+      if (streamBuf && curState && curState.status !== 'running') {
+        flushStreamParser();
         renderStream();
       }
       if (typeof j.seq === 'number' && j.seq > streamSeq) streamSeq = j.seq;

@@ -1102,7 +1102,7 @@
     "type": "function",
     "function": {
       "name": "think",
-      "description": "先想清楚再动手。**新任务的第一个动作必须是这个。**把推理写进 content：要什么结果、分几步、这步为什么这么做。**这是给自己看的，用户看不到** —— 要跟用户说话用 note。控制在 150 字以内，别写长篇分析。",
+      "description": "先想清楚再动手。**新任务的第一个动作必须是这个。**把推理写进 content：要什么结果、分几步、这步为什么这么做。**这是给自己看的，用户看不到** —— 要跟用户说话用 note。控制在 150 字以内，别写长篇分析。等价文本块：不调工具时可在正文写 `.//think ... ./think`，作用同类推理，会实时显示在面板流式区（正在思考），不算最终答案。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1245,7 +1245,7 @@
     "type": "function",
     "function": {
       "name": "finish",
-      "description": "汇报或收尾。**是工具不是文字**，要在 tool_calls 里调，别直接输出 \"finish(...)\" 这行字。必须用 final 分清阶段：final=false 表示还没结束、只是阶段汇报（任务继续）；final=true 表示全部做完、最终回答、正式交卷结束。答案支持 Markdown，面板会渲染。",
+      "description": "汇报或收尾。**是工具不是文字**，要在 tool_calls 里调，别直接输出 \"finish(...)\" 这行字。必须用 final 分清阶段：final=false 表示还没结束、只是阶段汇报（任务继续）；final=true 表示全部做完、最终回答、正式交卷结束。答案支持 Markdown，面板会渲染。也可用 `.//answer ... ./answer` 文本块自动收尾：本轮不调任何工具、整轮输出结束、answer 非空且未被截断时框架才自动交卷；`./answer` 出现后不会提前掐断，模型后面继续输出也会等整轮收完再判断；同一轮若同时有 tool_calls，以工具调用为准、任务不结束。finish(final=true) 仍然有效。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1269,7 +1269,7 @@
     "type": "function",
     "function": {
       "name": "note",
-      "description": "对用户说一句话，说完立刻继续（不等待回答）。多步任务里每做完一步用它交代进度：「note.txt 挪好了，还剩 2 个 log，接着挪」。**不是问问题** —— 要问用 say。文字支持行内 Markdown，但保持短。",
+      "description": "对用户说一句话，说完立刻继续（不等待回答）。多步任务里每做完一步用它交代进度：「note.txt 挪好了，还剩 2 个 log，接着挪」。**不是问问题** —— 要问用 say。文字支持行内 Markdown，但保持短。等价文本块：`.//note ... ./note`，不调工具时可直接写正文，说完继续干活。",
       "parameters": {
         "type": "object",
         "properties": {

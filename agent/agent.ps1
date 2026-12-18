@@ -473,6 +473,62 @@ function StreamPiece {
     } catch { }
 }
 
+# 解析模型的直出文本块：
+#   .//think
+#   思考内容
+#   ./think
+#   .//note
+#   进度
+#   ./note
+#   .//answer
+#   最终回答
+#   ./answer
+# 其他 .//xxx ... ./xxx 当通用文本块。未闭合的块吃到下一个块开头/文本结尾。
+# 关键：这里只解析「完整一轮模型输出」，不会在流式看到 ./answer 时就中途掐断；
+# 模型可能说完 answer 还继续吐内容，必须等整轮 end 后再决定收尾。
+function Get-OutputTagBlocks {
+    param([string]$Text)
+    $blocks = @()
+    if ([string]::IsNullOrEmpty($Text)) { return $blocks }
+    $pos = 0
+    while ($pos -lt $Text.Length) {
+        $rest = $Text.Substring($pos)
+        $m = [regex]::Match($rest, '\.//([A-Za-z0-9_\-\u4e00-\u9fff]+)')
+        if (-not $m.Success) {
+            $tail = $rest.Trim()
+            if ($tail) { $blocks += [pscustomobject]@{ type = 'text'; text = $tail; closed = $true } }
+            break
+        }
+        if ($m.Index -gt 0) {
+            $pre = $rest.Substring(0, $m.Index).Trim()
+            if ($pre) { $blocks += [pscustomobject]@{ type = 'text'; text = $pre; closed = $true } }
+        }
+        $tagType = $m.Groups[1].Value.ToLowerInvariant()
+        $bodyStart = $pos + $m.Index + $m.Length
+        $afterOpen = $Text.Substring($bodyStart)
+        $closeM = [regex]::Match($afterOpen, '\./' + [regex]::Escape($tagType) + '(?![A-Za-z0-9_\-\u4e00-\u9fff])', 'IgnoreCase')
+        $nextOpen = [regex]::Match($afterOpen, '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+')
+        $closed = $false
+        if ($closeM.Success -and (-not $nextOpen.Success -or $closeM.Index -lt $nextOpen.Index)) {
+            $body = $afterOpen.Substring(0, $closeM.Index)
+            $pos = $bodyStart + $closeM.Index + $closeM.Length
+            $closed = $true
+        } elseif ($nextOpen.Success) {
+            # 没写闭合标签就又开了新块：当前块到下一个 .// 为止，不吞掉后面的内容。
+            $body = $afterOpen.Substring(0, $nextOpen.Index)
+            $pos = $bodyStart + $nextOpen.Index
+        } else {
+            $body = $afterOpen
+            $pos = $Text.Length
+        }
+        $body = $body.Trim()
+        if ($body) {
+            $blocks += [pscustomobject]@{ type = $tagType; text = $body; closed = $closed }
+        }
+    }
+    return $blocks
+}
+
 # 把累积到一半的 tool_call 参数 JSON 翻成「人读的那一段」。
 #
 # 目标是：用户看到的是
@@ -2322,14 +2378,32 @@ function Invoke-ChatTask {
             -Headers $chatHeaders `
             -UseBasicParsing -TimeoutSec 180
         $reply = [string](($resp.Content | ConvertFrom-Json).choices[0].message.content)
+        $chatNotes = @()
+        if ($reply -match '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+') {
+            $chatAns = @(); $chatOther = @()
+            foreach ($tb in @(Get-OutputTagBlocks -Text $reply)) {
+                $tt = [string]$tb.type; $tx = [string]$tb.text
+                if (-not $tx.Trim()) { continue }
+                if ($tt -in @('think', 'thinking', 'reason')) { $chatNotes += @{ kind = 'think'; text = $tx } }
+                elseif ($tt -in @('answer', 'final', 'reply')) { $chatAns += $tx.Trim() }
+                else { $chatNotes += @{ kind = 'say'; text = $tx }; $chatOther += $tx.Trim() }
+            }
+            if ($chatAns.Count -gt 0) { $reply = ($chatAns -join "`n`n") }
+            elseif ($chatOther.Count -gt 0) { $reply = ($chatOther -join "`n`n") }
+            else { $reply = ($reply -replace '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+', '' -replace '\./[A-Za-z0-9_\-\u4e00-\u9fff]+', '').Trim() }
+        }
     } catch {
         # 原来只回一句固定文案，失败原因全丢了；写进日志排查才有线索
         try { Write-Log ('  [闲聊] 模型请求失败：' + $_.Exception.Message) } catch { }
         $reply = '我这边没答上来，稍后再试一次。'
+        $chatNotes = @()
     }
     if ([string]::IsNullOrWhiteSpace($reply)) { $reply = '嗯，我在。' }
 
     Add-SessionTurn -Role 'user' -Content $Text -Ok $true
+    if (@($chatNotes).Count -gt 0) {
+        foreach ($cn in @($chatNotes)) { Add-SessionNote -Text ([string]$cn.text) -Kind ([string]$cn.kind) }
+    }
     Add-SessionTurn -Role 'assistant' -Content $reply -Ok $true
 
     $st = [pscustomobject]@{
@@ -3891,6 +3965,66 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         continue
     }
 
+    # ---------- 直出文本块预处理（.//think / .//note / .//answer ... ./xxx） ----------
+    # 允许模型不走工具直接说话。关键：Invoke-Model 已经把整轮流式输出收完了，
+    # ./answer 出现时绝不在流式中途掐断——模型后面要是还继续说，也先全部收完。
+    # 有完整 answer 且本轮没有工具调用、没被截断时，合成一个 finish(final=true)
+    # 交给后面的正式收尾路径，这样所有收尾守卫仍然生效，不会绕过检查。
+    $tagContent = [string]$res.content
+    $hasToolCallsNow = ($res.calls -and @($res.calls).Count -gt 0)
+    if ($tagContent -match '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+') {
+        $answerParts = @()
+        $tagSummary = @()
+        foreach ($tb in @(Get-OutputTagBlocks -Text $tagContent)) {
+            $tt = [string]$tb.type
+            $tx = [string]$tb.text
+            if (-not $tx.Trim()) { continue }
+            if ($tt -in @('think', 'thinking', 'reason')) {
+                Add-SessionNote -Text $tx -Kind 'think'
+                $oneLine = ($tx -replace '\s+', ' ')
+                Write-Log ('  [直出 think] ' + $oneLine.Substring(0, [Math]::Min(80, $oneLine.Length)))
+                $tagSummary += ('think:' + $tx.Length + '字')
+            } elseif ($tt -in @('answer', 'final', 'reply')) {
+                $answerParts += $tx.Trim()
+                $tagSummary += ('answer:' + $tx.Length + '字')
+            } else {
+                Add-SessionNote -Text $tx -Kind 'say'
+                $oneLine = ($tx -replace '\s+', ' ')
+                Write-Log ('  [直出 ' + $tt + '] ' + $oneLine.Substring(0, [Math]::Min(80, $oneLine.Length)))
+                $tagSummary += ($tt + ':' + $tx.Length + '字')
+            }
+        }
+        Write-Log ('  [直出文本] ' + ($tagSummary -join ' / '))
+
+        if (-not $hasToolCallsNow) {
+            if ($answerParts.Count -gt 0 -and -not $res.truncated -and -not $res.degenerate) {
+                $taggedAnswer = ($answerParts -join "`n`n").Trim()
+                $finArgs = ConvertTo-Json -InputObject ([ordered]@{ answer = $taggedAnswer; final = $true }) -Depth 4 -Compress
+                $res.calls = @([pscustomobject]@{
+                    id = 'call_' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+                    name = 'finish'
+                    arguments = $finArgs
+                })
+                $res.raw_calls = ConvertTo-Json -InputObject @($res.calls) -Depth 8 -Compress
+                $hasToolCallsNow = $true
+                Write-Log '  [直出 answer] 整轮输出结束，转交 finish 收尾（仍走所有收尾检查）'
+            } else {
+                # 只有过程块（或 answer 被截断）：本轮还不能结束。
+                $history += @{ role = 'assistant'; content = $tagContent }
+                $continueHint = if ($answerParts.Count -gt 0) {
+                    '上一轮输出被截断了，answer 可能没说完，不能提前收尾。请接着把剩余内容补完整，最后用完整的 .//answer ... ./answer 交卷。'
+                } else {
+                    '文本块已收到并实时显示给用户。若要继续干活：直接输出工具调用 JSON（一次只调一个工具）；全部完成后用 .//answer ... ./answer 输出最终回答，整轮输出结束后会自动收尾。'
+                }
+                $history += @{ role = 'user'; content = $continueHint }
+                $noToolCount = 0
+                continue
+            }
+        } elseif ($answerParts.Count -gt 0) {
+            Write-Log '  [直出 answer] 这一轮同时有工具调用，不提前收尾；先执行工具。'
+        }
+    }
+
     # ---------- 没有工具调用 ----------
     if (-not $res.calls -or @($res.calls).Count -eq 0) {
         # 4B 有时把调用写成文字：finish(answer="...")，或者整段 JSON：
@@ -3900,6 +4034,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # finish(answer=…) 的旧正则匹配不到，于是被当成"空转"打回，下一轮直接
         # 掉进 0123456789 的复读里白烧 8 分钟。两种写法都得认。
         $fakeContent = [string]$res.content
+
         $mFakeFinish = [regex]::Match($fakeContent, 'finish\s*\(\s*answer\s*=\s*["'']([^"'']*)["'']')
         if (-not $mFakeFinish.Success) {
             $mFakeFinish = [regex]::Match($fakeContent, '"name"\s*:\s*"finish"[\s\S]{0,80}?"answer"\s*:\s*"((?:[^"\\]|\\.)*)"')
