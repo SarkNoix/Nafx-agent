@@ -937,16 +937,17 @@ main{position:relative;z-index:1;flex:1;display:flex;min-height:0}
 
 /* 边输出边渲染的聊天气泡：沿用正常 .msg.assistant 气泡外壳，正文渐进填充 */
 .msg.streaming .ls-txt{display:block}
-.msg.streaming .ls-seg{display:block;white-space:pre-wrap;word-break:break-word}
+.msg.streaming .ls-seg{display:block;word-break:break-word}
 .msg.streaming .ls-seg + .ls-seg{margin-top:5px}
 .msg.streaming .ls-seg.st-think{color:var(--dim);font-style:italic;font-size:12.5px;line-height:1.7}
 .msg.streaming .ls-seg.st-note{color:var(--fg)}
 .msg.streaming .ls-seg.st-answer{color:var(--fg)}
 .msg.streaming .ls-seg.st-tool{color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
 .msg.streaming .ls-placeholder{color:var(--dim);font-size:12px;font-style:italic}
-.msg.streaming .ls-txt > .ls-seg:last-child::after,
-.msg.streaming .ls-txt > .ls-placeholder:last-child::after{content:"▍";display:inline-block;color:var(--accent);
+.msg.streaming .ls-placeholder::after{content:"▍";display:inline-block;color:var(--accent);
   margin-left:1px;animation:blink 1s step-end infinite;font-style:normal}
+.msg.streaming .ls-caret{display:inline-block;color:var(--accent);margin-left:1px;
+  animation:blink 1s step-end infinite;font-style:normal}
 
 .live-box{border:1px solid var(--line);border-radius:var(--radius-lg);
   background:var(--panel);margin-bottom:13px;overflow:hidden;
@@ -7112,6 +7113,21 @@ var lastStreamAt = 0;
    零重排、零 GC 压力。 */
 var stNode = null;
 var streamSegs = [];
+var streamInTool = false;
+
+/* 只清当前预览（不碰 streamSeq）：一轮文本说完、开始吐工具调用时调用，
+   把上一轮的过程文字从实时气泡里收掉，工具 JSON 不再糊进对话。 */
+function resetStreamPreview(){
+  streamSegs = [];
+  streamText = '';
+  streamKind = '';
+  streamTag = '';
+  streamBuf = '';
+  lastStreamAt = Date.now();
+  removeStreamBubble();
+  var el = document.getElementById('streamOut');
+  if (el) { var t0 = el.querySelector('.st-txt'); if (t0) t0.textContent = ''; }
+}
 
 function resetStream(){
   streamSeq = 0;
@@ -7120,6 +7136,7 @@ function resetStream(){
   streamTag = '';
   streamBuf = '';
   streamSegs = [];
+  streamInTool = false;
   lastStreamAt = 0;
   stNode = null;
   if (streamHideTimer) { clearTimeout(streamHideTimer); streamHideTimer = null; }
@@ -7155,6 +7172,7 @@ function hideStreamSoon(){
     streamTag = '';
     streamBuf = '';
     streamSegs = [];
+    streamInTool = false;
     removeStreamBubble();
     // 不要把 streamSeq 清成 0：agent 的 seq 在一个任务内连续递增，
     // 清 0 之后新内容的 seq 会落在「已经收过」的区间里被去重丢掉。
@@ -7298,17 +7316,28 @@ function feedStreamText(txt){
         if (dot >= 0) {
           var tail = streamBuf.substring(dot);
           if (tail.length <= 40 &&
-              (/^\.$/.test(tail) || /^\.\/$/.test(tail) || /^\.\/\/[A-Za-z0-9_-]*$/.test(tail))) {
+              (/^\.$/.test(tail) || /^\.\/$/.test(tail) ||
+               /^\.\/\/[A-Za-z0-9_-]*$/.test(tail) ||
+               /^\.\/[A-Za-z][A-Za-z0-9_-]*$/.test(tail))) {
             hold = tail.length;
           }
         }
         var flushN = streamBuf.length - hold;
-        if (flushN > 0) appendStreamVisible('text', streamBuf.substring(0, flushN));
+        if (flushN > 0) {
+          var chunk = streamBuf.substring(0, flushN);
+          // 孤立的闭合标记（模型有时不写开标签只写 ./finish、./think）也别露给用户
+          chunk = chunk.replace(/\.\/(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])[ \t]*\r?\n?/gi, '');
+          if (chunk) appendStreamVisible('text', chunk);
+        }
         streamBuf = hold > 0 ? streamBuf.substring(streamBuf.length - hold) : '';
         break;
       }
       var idx = m.index, mLen = m[0].length;
-      if (idx > 0) appendStreamVisible('text', streamBuf.substring(0, idx));
+      if (idx > 0) {
+        var pre = streamBuf.substring(0, idx)
+          .replace(/\.\/(?:think|thinking|reason|note|answer|final|reply|finish)(?![A-Za-z0-9_-])[ \t]*\r?\n?/gi, '');
+        if (pre) appendStreamVisible('text', pre);
+      }
       var rawName = m[1].toLowerCase();
       if (idx + mLen >= streamBuf.length) {
         // 名字可能还被切成两半（.//ans + wer）：等下一片再确认；
@@ -7361,15 +7390,30 @@ function feedStreamText(txt){
   }
 }
 
-/* 把暂存的尾巴吐出来（收到 tool 参数流、或任务已结束时调用）。 */
+/* 把暂存的尾巴吐出来（收到 tool 参数流、或任务已结束时调用）。
+   收到工具流说明这一轮文本已经结束：同时清掉 streamTag，避免后面的新文本块
+   还被当成上一个未闭合块的内容（否则新 .//think 会原样漏进气泡）。 */
 function flushStreamParser(){
-  if (!streamBuf) return;
-  appendStreamVisible(streamTag ? streamBlockKind(streamTag) : 'text', streamBuf);
-  streamBuf = '';
+  if (streamBuf) {
+    appendStreamVisible(streamTag ? streamBlockKind(streamTag) : 'text', streamBuf);
+    streamBuf = '';
+  }
+  streamTag = '';
 }
 
-/* 任务卡里的渐进输出：按块渲染成普通段落，直接长在对话里，不套方框。
-   只增量追加文本节点，不重建 innerHTML，保持逐字吐出的顺滑。 */
+/* 往元素里塞一个紧跟正文末尾的闪烁光标（兼容 markdown 生成出来的块级标签）。 */
+function appendStreamCaret(el){
+  var t = el;
+  while (t.lastElementChild && t.lastElementChild.tagName !== 'PRE') t = t.lastElementChild;
+  if (t.tagName === 'PRE') return;
+  var c = document.createElement('span');
+  c.className = 'ls-caret';
+  c.textContent = '▍';
+  t.appendChild(c);
+}
+
+/* 流式气泡正文：按块渲染，并且每块都用 fmtMsg 实时转成 Markdown
+   （粗体/列表/代码/表格在输出过程中就渲染好，不用等结束才变样）。 */
 function renderInlineStream(box, segs, placeholder){
   if (!segs || !segs.length) {
     var ph = box.querySelector('.ls-placeholder');
@@ -7392,22 +7436,22 @@ function renderInlineStream(box, segs, placeholder){
     if (!el || !el.classList || !el.classList.contains('ls-seg')) {
       el = document.createElement('div');
       el.className = wantCls;
-      el.appendChild(document.createTextNode(seg.text));
       if (box.children[i]) box.replaceChild(el, box.children[i]);
       else box.appendChild(el);
-      continue;
+    } else if (el.className !== wantCls) {
+      el.className = wantCls;
     }
-    if (el.className !== wantCls) el.className = wantCls;
-    var tn = el.firstChild;
-    if (!tn) {
-      el.appendChild(document.createTextNode(seg.text));
-    } else if (tn.nodeValue !== seg.text) {
-      // 正常只会变长：直接 appendData 增量补字，卡顿最小
-      if (seg.text.length > tn.nodeValue.length && seg.text.lastIndexOf(tn.nodeValue, 0) === 0) {
-        tn.appendData(seg.text.substring(tn.nodeValue.length));
-      } else {
-        tn.nodeValue = seg.text;
-      }
+    // 只有最后一段带光标；前面段落如果残留了旧光标就摘掉
+    if (i < segs.length - 1) {
+      var oldCaret = el.querySelector('.ls-caret');
+      if (oldCaret && oldCaret.parentNode) oldCaret.parentNode.removeChild(oldCaret);
+    }
+    if (el._src !== seg.text) {
+      el.innerHTML = fmtMsg(seg.text);
+      el._src = seg.text;
+    }
+    if (i === segs.length - 1 && !el.querySelector('.ls-caret')) {
+      appendStreamCaret(el);
     }
   }
 }
@@ -7523,15 +7567,20 @@ if (now - lastPull < 150) return;
           var k = it.kind || 'text';
           var txt = it.text || '';
           if (k === 'tool') {
-            // 工具参数流：先把文本块里暂存的尾巴吐完，再切到「正在生成工具调用」
-            flushStreamParser();
-            appendStreamVisible('tool', txt);
+            // 工具参数流不塞进聊天气泡（那是给任务卡看的）；只在第一次切到工具流时
+            // 把上一轮预览收掉，并清掉解析状态，避免新轮次的 .//think 被当成旧块内容
+            if (!streamInTool) {
+              streamInTool = true;
+              resetStreamPreview();
+            }
           } else if (k !== 'text') {
+            streamInTool = false;
             // 兼容：agent 以后若直接发已分类的 kind（think/note/answer），同样按块类型显示
             flushStreamParser();
             var kk = (k === 'think') ? 'think' : ((k === 'answer') ? 'answer' : 'note');
             appendStreamVisible(kk, txt);
           } else {
+            streamInTool = false;
             // 普通文本流（含 .//xxx / ./xxx 原始标记）：实时剥掉标记并切换标签
             feedStreamText(txt);
           }
