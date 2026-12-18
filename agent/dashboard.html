@@ -4841,6 +4841,57 @@ html[data-theme="mo"] .empty::before{
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-answer{color:var(--dsh-text)!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .live-stream .ls-seg.st-tool{color:var(--dsh-dim)!important}
 
+/* ---------- 思考 / 进度 / 流式输出：连成一条连续过程，不再拆成一截截气泡 ---------- */
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking,
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb,
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming{
+  margin-top:0!important;margin-bottom:0!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .msg.assistant,
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .msg.assistant,
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming + .msg.assistant{
+  margin-top:0!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .live-box,
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .live-box,
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming + .live-box{
+  margin-top:12px!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .bubble{
+  background:transparent!important;
+  border:none!important;
+  border-left:2px solid var(--dsh-line)!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  padding:2px 0 2px 14px!important;
+  margin:0!important;
+  color:var(--dsh-dim)!important;
+  font-size:13.5px!important;
+  line-height:1.75!important;
+  max-width:860px;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble + *,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble + *{margin-top:0!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .bubble .who,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .bubble .who,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.streaming .bubble .who{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .ops,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .ops,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.thinking .raw-out,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .raw-out{display:none!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant.noteb .msg-meter{display:none!important}
+/* 最终答复前面留一点呼吸，但不另起一张卡 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.thinking + .msg.assistant:not(.thinking):not(.noteb):not(.streaming),
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.noteb + .msg.assistant:not(.thinking):not(.noteb):not(.streaming),
+:is(html[data-theme="su"],html[data-theme="mo"]) .thread .msg.assistant.streaming + .msg.assistant:not(.thinking):not(.noteb):not(.streaming){
+  margin-top:12px!important;
+}
+/* DSH 里不再露出模型原输出按钮与原文块 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg .ops button[data-op="raw"],
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg .raw-out{display:none!important}
+
 /* ---------- 输入区：大圆角卡片 + 底部工具行 ---------- */
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer{
   background:transparent!important;border-top:none!important;box-shadow:none!important;
