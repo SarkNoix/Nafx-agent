@@ -5248,7 +5248,10 @@ html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:r
 /* ---------- 抽屉 / 配置浮层 ---------- */
 :is(html[data-theme="su"],html[data-theme="mo"]) .drawer{
   background:var(--dsh-main)!important;border-left:1px solid var(--dsh-line)!important;
-  box-shadow:-10px 0 36px rgba(0,0,0,.12)!important;width:min(460px,94vw);
+  box-shadow:none!important;width:min(460px,94vw);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .drawer.on{
+  box-shadow:-10px 0 36px rgba(0,0,0,.12)!important;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .drawer-head{
   padding:14px 18px!important;border-bottom:1px solid var(--dsh-line)!important;
@@ -5284,7 +5287,22 @@ html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:r
     border-radius:8px;border:1px solid var(--dsh-line);background:transparent;color:var(--dsh-dim);
     font-size:14px;line-height:1;
   }
+  :is(html[data-theme="su"],html[data-theme="mo"]) header{padding-left:14px!important;padding-right:14px!important}
   :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-title{max-width:190px}
+  /* 手机端只保留「素 / 墨」两个主主题，避免五个主题按钮挤成圆点 */
+  :is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button[data-theme-btn="light"],
+  :is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button[data-theme-btn="dark"],
+  :is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button[data-theme-btn="glass"]{display:none!important}
+  :is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch{
+    flex:0 0 auto!important;flex-basis:auto!important;order:0!important;margin:0!important;
+  }
+  :is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button{
+    flex:0 0 auto!important;width:auto!important;min-width:34px!important;
+    height:24px!important;min-height:0!important;max-height:none!important;
+    padding:0 10px!important;border-radius:8px!important;white-space:nowrap!important;
+    font-size:11px!important;line-height:1!important;overflow:visible!important;
+  }
+  :is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button::after{display:none!important}
   :is(html[data-theme="su"],html[data-theme="mo"]) .thread{padding-left:16px!important;padding-right:16px!important}
   :is(html[data-theme="su"],html[data-theme="mo"]) .composer{padding:8px 10px calc(8px + env(safe-area-inset-bottom))!important}
   :is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner{padding:10px 10px 8px!important;border-radius:16px!important}
@@ -5296,6 +5314,118 @@ html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:r
     max-height:calc(100vh - 20px)!important;
   }
 }
+/* ---------- 细节精修：主题切换、侧栏节奏、过程行可点感、输入卡片 ---------- */
+:is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch{
+  padding:2px!important;gap:1px!important;border-radius:10px!important;background:var(--dsh-hover)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button{
+  height:24px;padding:0 9px!important;border-radius:8px!important;
+  color:var(--dsh-dim)!important;font-size:11px!important;font-weight:500;transition:background .12s,color .12s,box-shadow .12s;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .theme-switch button:hover{background:transparent!important;color:var(--dsh-text)!important}
+html[data-theme="su"] .theme-switch button.on{
+  background:#fff!important;color:var(--dsh-text)!important;font-weight:600;
+  box-shadow:0 1px 2px rgba(15,23,42,.08),inset 0 0 0 1px var(--dsh-line)!important;
+}
+html[data-theme="mo"] .theme-switch button.on{
+  background:#2c2c33!important;color:#f2f2f4!important;font-weight:600;
+  box-shadow:0 1px 2px rgba(0,0,0,.35),inset 0 0 0 1px #3d3d46!important;
+}
+
+/* 侧栏：列表更舒展，展开的分组有层级线 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-new{
+  height:40px!important;border-radius:12px!important;
+  box-shadow:0 1px 2px rgba(var(--shadow-rgb),.05)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-new:hover{box-shadow:0 2px 8px rgba(var(--shadow-rgb),.07)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup-h{
+  min-height:30px;padding:6px 8px!important;border-radius:8px!important;
+  font-size:12.8px!important;letter-spacing:.01em;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup-h .fgc{
+  width:11px;opacity:.7;transition:opacity .12s,color .12s;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup-h:hover .fgc,
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup.open > .fgroup-h .fgc{opacity:1;color:var(--dsh-dim)}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup.open > .fgroup-h{color:var(--dsh-text);font-weight:500}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup-h .fgn{
+  font-family:ui-monospace,Consolas,monospace;font-size:10px;font-variant-numeric:tabular-nums;opacity:.8;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .fgroup .fgroup-b{
+  margin-left:11px;padding-left:13px;border-left:1px solid var(--dsh-line);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .file-item{min-height:28px;padding:4px 8px!important;border-radius:7px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .side .file-item .fn{font-size:12.3px;letter-spacing:.01em}
+
+/* 思考行：悬停反馈 + 展开提示箭头 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line{
+  margin:1px -8px!important;padding:2px 8px!important;border-radius:7px;
+  transition:background .12s,color .12s,box-shadow .12s;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line:hover{background:var(--dsh-hover)}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line.open{
+  background:var(--dsh-code);box-shadow:inset 0 0 0 1px var(--dsh-line);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line::after{
+  content:'⌄';flex:none;margin-left:4px;font-size:10px;line-height:1;color:var(--dsh-faint);
+  opacity:0;transform:translateY(-1px);transition:opacity .12s,transform .15s;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line:hover::after{opacity:.8}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-think-line.open::after{opacity:.9;transform:rotate(180deg) translateY(1px)}
+
+/* 消息：用户气泡有轻描边，助手正文细节更稳 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.user .bubble{
+  box-shadow:0 1px 3px rgba(var(--shadow-rgb),.04);
+}
+html[data-theme="su"] .msg.user .bubble{border-color:rgba(70,102,246,.10)!important}
+html[data-theme="mo"] .msg.user .bubble{border-color:rgba(91,124,255,.16)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble p{margin:0 0 9px}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble p:last-child{margin-bottom:0}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble strong{font-weight:650;color:var(--dsh-text)}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble :not(pre) > code{
+  font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:.88em;
+  background:var(--dsh-code);border:1px solid var(--dsh-line);border-radius:5px;
+  padding:1px 5px;color:var(--dsh-text);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble ul,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble ol{margin:6px 0 9px;padding-left:20px}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble li{margin:2px 0}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble blockquote{
+  margin:8px 0;padding:2px 0 2px 12px;border-left:2px solid var(--dsh-line2);color:var(--dsh-dim);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble hr{border:none;border-top:1px solid var(--dsh-line);margin:12px 0}
+
+/* 输入卡片：聚焦时蓝圈更明确；清空上下文悬停用警示色 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner{
+  border-radius:22px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.03),0 2px 10px rgba(var(--shadow-rgb),.04)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner:focus-within{
+  border-color:var(--dsh-accent)!important;
+  box-shadow:0 0 0 3px rgba(var(--accent-rgb),.12),0 6px 22px rgba(var(--shadow-rgb),.06)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-clear-btn:hover{
+  background:var(--err-bg)!important;border-color:var(--err-bd)!important;color:var(--err)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-ws-pick{
+  padding:4px 7px!important;border-radius:8px;transition:background .12s,color .12s;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-ws-pick:hover{background:var(--dsh-hover);color:var(--dsh-text)}
+:is(html[data-theme="su"],html[data-theme="mo"]) .mode-btn{padding:0 9px!important;border-radius:8px!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-model-pill{font-size:12.5px;font-weight:500;gap:8px}
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-model-pill::before{width:22px;height:22px;border-radius:7px;font-size:11.5px}
+:is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner #send{
+  width:36px!important;height:36px!important;min-width:36px!important;
+  box-shadow:0 2px 8px rgba(var(--accent-rgb),.26)!important;
+  transition:filter .12s,transform .12s,box-shadow .12s!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner #send:hover{
+  transform:translateY(-1px)!important;filter:brightness(1.07);
+  box-shadow:0 4px 12px rgba(var(--accent-rgb),.34)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner #send:active{transform:scale(.94)!important}
+:is(html[data-theme="su"],html[data-theme="mo"]) ::-webkit-scrollbar-thumb:hover{background:var(--dsh-faint)!important}
+
 /* 素 / 墨是纯色扁平主题，不需要任何毛玻璃；统一关掉残余 backdrop-filter，
    避免个别浮层还开合成层拖 GPU（尤其老显卡）。 */
 html[data-theme="su"] *,
