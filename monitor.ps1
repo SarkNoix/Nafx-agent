@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  Nafx 控制面板 + 任务调度
 #  设计要点：
 #   1. 单线程。用 HttpListener 的异步等待，每秒空转一次做调度，
@@ -1686,11 +1686,13 @@ while ($listener.IsListening) {
                     # 现在记住上次读到哪个字节，每次只吃新追加的部分 —— 一轮任务下来
                     # 整个文件也只被读一遍，单次请求基本是零成本。
                     if ($null -eq $script:StItems) { $script:StItems = @(); $script:StMax = 0; $script:StPos = 0 }
+                    $streamRewound = $false
                     $stSize = 0
                     try { if (Test-Path -LiteralPath $sf) { $stSize = [int64](Get-Item $sf -ErrorAction Stop).Length } } catch { }
                     if ($stSize -lt [int64]$script:StPos) {
                         # 文件变短 = 新一轮把 stream 清空重写了，缓冲作废
                         $script:StPos = 0; $script:StItems = @(); $script:StMax = 0
+                        $streamRewound = $true
                     }
                     if ($stSize -gt [int64]$script:StPos) {
                         # 极少数情况：文件被截断重写，但新版已经涨得比旧版还长，
@@ -1707,7 +1709,7 @@ while ($listener.IsListening) {
                                     $peek = $one[0]
                                 } finally { $fsp.Close() }
                             } catch { }
-                            if ($peek -ne 10) { $script:StPos = 0; $script:StItems = @(); $script:StMax = 0 }
+                            if ($peek -ne 10) { $script:StPos = 0; $script:StItems = @(); $script:StMax = 0; $streamRewound = $true }
                         }
                         try {
                             $n = [int]$stSize - [int]$script:StPos
@@ -1754,7 +1756,7 @@ while ($listener.IsListening) {
                     # 而新文件最大才 50 —— 结果什么增量都收不到，界面上「正在回答」
                     # 一直挂着上一轮的字，必须刷新页面（seq 归零）才恢复。
                     # 这里显式告诉客户端「流已经重来过了」，让它把手里的 seq/文本清掉。
-                    $rewound = ($since -gt 0 -and $since -gt $fileMax)
+                    $rewound = ($streamRewound -and $since -gt 0) -or ($since -gt 0 -and $since -gt $fileMax)
                     if ($rewound) { $since = 0 }
 
                     $items = @($all | Where-Object { $_.seq -gt $since })
