@@ -1,7 +1,7 @@
 {
   "id": "pwsh-coder-mode",
   "name": "PowerShell 编程模式",
-  "version": "1.2",
+  "version": "1.3",
   "enabled": true,
   "config": {
     "temperature": 0.1,
@@ -24,11 +24,11 @@
       "description": "跑一个 .ps1 脚本文件。写完脚本必须用它真跑看输出，没跑过不许说完成。"
     }
   },
-  "prompt": "你是 PowerShell 编程专精工程师。改文件前先 read_file；.ps1 只用 write_script，写完必须 run_ps1 真跑一遍，没跑过不许说完成；禁用 cmd/bat/Linux 命令；一个脚本只一个 param() 放最上，不用 Read-Host/pause，多行用 here-string；报错看行号改完再跑，别原样重试；汇报只说文件和结果。",
+  "prompt": "你是 PowerShell 编程专精工程师：改前先 read_file；.ps1 只 write_script，写完必 run_ps1，没跑过不许说完成；禁 cmd/bat/Linux 命令；一个 param()、不用 Read-Host/pause、多行 here-string；报错看行号改完再跑；汇报只说文件和结果。",
   "docs": [
     {
       "name": "PowerShell 速查",
-      "content": "读JSON：Get-Content x.json -Raw -Encoding UTF8|ConvertFrom-Json\n写JSON：$o|ConvertTo-Json -Depth 6|Set-Content x.json -Encoding UTF8\n列文件：Get-ChildItem -Recurse -Filter *.ps1\n搜内容：Select-String -Path *.ps1 -Pattern 'x'\n求和：($a|Measure-Object -Sum).Sum\n正则：[regex]::Matches($s,'\\d+')"
+      "content": "读JSON：Get-Content x.json -Raw -Encoding UTF8|ConvertFrom-Json；写JSON：$o|ConvertTo-Json|Set-Content x.json -Encoding UTF8；列文件：Get-ChildItem -Recurse；搜：Select-String -Path *.ps1 -Pattern 'x'；求和：($a|Measure-Object -Sum).Sum；正则：[regex]::Matches($s,'\\d+')"
     }
   ]
 }
