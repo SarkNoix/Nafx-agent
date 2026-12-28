@@ -10648,6 +10648,10 @@ function openSettings(){
         ['local','本地 llama（离线、免费、慢）'],
         ['api','接口模式（快、需 api-key）']
       ]}) +
+      field('promptLang','提示词语言',{kind:'select',options:[
+        ['zh','中文 prompt + 中文 tools'],
+        ['en','English prompt + English tools']
+      ],help:'zh = prompt.md + tools-schema.json；en = prompt.en.md + tools-schema.en.json。下一条任务就生效，不用重启服务。'}) +
     '</div>');
 
     out += group('接口模式', '只有 modelMode=api 时使用', '<div class="set-grid">' +

@@ -336,7 +336,11 @@ try {
 Set-AiRoot -Path $Workspace -TimeoutSeconds ([int]$Cfg.stepTimeoutSeconds) -MaxOutput ([int]$Cfg.maxOutputChars) -AllowAnyPath:([bool]$Cfg.allowAnyPath) -AllowGui:([bool]$Cfg.allowGui)
 Initialize-AiWorkspace
 
-$SystemPrompt   = Get-Content (Join-Path $AgentDir 'prompt.md') -Raw -Encoding UTF8
+# 提示词语言：config.json 的 promptLang = zh(默认) / en，en 用 prompt.en.md + tools-schema.en.json
+$PromptLang = if ($Cfg.promptLang) { ([string]$Cfg.promptLang).Trim().ToLower() } else { 'zh' }
+$PromptFile = if ($PromptLang -eq 'en') { 'prompt.en.md' } else { 'prompt.md' }
+$SchemaFile = if ($PromptLang -eq 'en') { 'tools-schema.en.json' } else { 'tools-schema.json' }
+$SystemPrompt   = Get-Content (Join-Path $AgentDir $PromptFile) -Raw -Encoding UTF8
 
 # project.md 分段加载。
 # 原来整个 1826 token 全塞进去，而 context 只有 4096 ——
@@ -426,7 +430,7 @@ function Get-ProjectPromptFor {
 }
 
 $ProjectPrompt = ''
-$ToolsSchemaRaw = (Get-Content (Join-Path $AgentDir 'tools-schema.json') -Raw -Encoding UTF8).Trim()
+$ToolsSchemaRaw = (Get-Content (Join-Path $AgentDir $SchemaFile) -Raw -Encoding UTF8).Trim()
 
 # ------------------------------------------------------------
 #  流式输出：面板靠读这个文件实现逐字效果

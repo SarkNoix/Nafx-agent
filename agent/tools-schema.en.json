@@ -1,0 +1,1748 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "write_file",
+      "description": "Write a file: create new or overwrite the whole file. Change a single line with set_line, append at the end with append_file — don't rewrite whole files with write_file. Use file_editor to run by extension or view multiple files.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "content": {
+            "type": "string",
+            "description": "File content / what to write"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_file",
+      "description": "Read file content: small files return the whole text, larger files return only the head (~550 chars). Use read_lines for specific lines, grep_file for keywords; to view multiple files or check file type use file_editor(action=\"view\").",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "file_editor",
+      "description": "Model-oriented multi-file viewer/editor. action=view views several files at once (line numbers, type, edit/run hints); write creates or fully writes a file; replace does exact replacement across files; append/insert appends or inserts; run executes by extension; types shows how each extension is edited/run. Prefer it for multi-file, type lookup, cross-file replace; single simple edits can still use read_file/replace_in_file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "view",
+              "write",
+              "replace",
+              "append",
+              "insert",
+              "run",
+              "types"
+            ],
+            "description": "What to do: view; write (create/full write); replace (exact cross-file replace); append; insert (before line N); run; types (extension guide)."
+          },
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace). view/replace accept multiple paths separated by newline or semicolon; a directory is also allowed."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional array of paths; preferred for view/replace."
+          },
+          "content": {
+            "type": "string",
+            "description": "Content for write/append/insert."
+          },
+          "find": {
+            "type": "string",
+            "description": "Exact text to replace (not regex); for types, an optional extension filter like .ps1."
+          },
+          "replace": {
+            "type": "string",
+            "description": "Replacement text for replace; may be empty."
+          },
+          "line": {
+            "type": "string",
+            "description": "Start line for view, or 1-based line number for insert."
+          },
+          "end_line": {
+            "type": "string",
+            "description": "End line for view (optional)."
+          },
+          "command": {
+            "type": "string",
+            "description": "Arguments passed to the program for run; for types also accepts an extension."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "git",
+      "description": "Use Git in the workspace or a given directory. Don't init/commit/push unless explicitly asked. Check status and diff first; add only task-related files; write clear commit messages; pull only --ff-only; push never force; never reset --hard / clean -f / rebase.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "diff",
+              "log",
+              "show",
+              "branch",
+              "remote",
+              "add",
+              "commit",
+              "fetch",
+              "pull",
+              "push",
+              "init",
+              "clone"
+            ],
+            "description": "Git action. Read: status/diff/log/show/branch/remote; write: add/commit; sync: fetch/pull/push; init/clone only when explicitly requested."
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository directory (relative to workspace, default current workspace); may be a subdirectory. For clone: target directory; empty = last URL segment under workspace."
+          },
+          "files": {
+            "type": "string",
+            "description": "Files/directories to add, newline or semicolon separated; required; add only task-related files, don't add everything blindly."
+          },
+          "message": {
+            "type": "string",
+            "description": "Commit message; must state what changed."
+          },
+          "command": {
+            "type": "string",
+            "description": "Log count; revision for show (default HEAD); repository URL for clone (http(s)/ssh/git@/file://)."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_dir",
+      "description": "List files and subdirectories of a directory. **The listing is the answer — don't read each file afterwards to confirm existence.** Over 80 entries only the first 60 are shown with a 'too many items' note — then use find_files for names and grep_file (path=dir) for content.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "hash_file",
+      "description": "Compute a file hash. Use this to check whether two files are identical — finer than compare_files.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Algorithm, optional, default sha256"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_lines",
+      "description": "Read a specific line range of a file. Saves tokens vs read_file when you only need a few lines.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Start line, e.g. 1"
+          },
+          "content": {
+            "type": "string",
+            "description": "How many lines, default 40, max 200"
+          }
+        },
+        "required": [
+          "path",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sys_info",
+      "description": "Show CPU cores, memory, disk space. Use for machine specs — not run_cmd wmic.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "cpu / mem / disk / all, optional, default all"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "clipboard",
+      "description": "Read or write the clipboard. command=get or set; put text in content when setting.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "get or set"
+          },
+          "content": {
+            "type": "string",
+            "description": "Text to set"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "now",
+      "description": "Show current date and time. Must use for 'what's the date / time' questions — never guess (the model doesn't know today's date).",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "zip_list",
+      "description": "Inspect an archive without extracting. Supports zip/docx/xlsx/pptx.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "diff_files",
+      "description": "Compare two files line by line and report which lines differ. command = second file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "First file"
+          },
+          "command": {
+            "type": "string",
+            "description": "Second file"
+          }
+        },
+        "required": [
+          "path",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "json_format",
+      "description": "Pretty-print or minify JSON. command=pretty (indent) or compact (single line).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "pretty or compact"
+          },
+          "content": {
+            "type": "string",
+            "description": "1 = write back to the file; empty = display only"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "csv_preview",
+      "description": "Preview a CSV: column names + first rows. command = number of rows (default 8).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Rows to show, default 8"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "date_calc",
+      "description": "Date arithmetic. command = days offset (3 = three days ahead, -7 = seven days ago) or a date (2024-01-01 → days from today).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Days or date"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "download_file",
+      "description": "Download a URL to local disk. path = URL, command = destination (empty = original filename).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "http or https URL"
+          },
+          "command": {
+            "type": "string",
+            "description": "Destination, optional"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "env_get",
+      "description": "Show environment variables. command = variable name (empty lists common ones).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Variable name, optional"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "open_app",
+      "description": "Open a program or file. command = notepad / calc / explorer / mspaint / taskmgr, or a full path.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Program name or path"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "kill_process",
+      "description": "Kill a process. command = process name (e.g. notepad) or PID. System processes are refused.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Process name or PID"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_python",
+      "description": "Run Python. path = .py file, or content = inline code. Handier than PowerShell for heavy computation.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": ".py file path, optional"
+          },
+          "content": {
+            "type": "string",
+            "description": "Inline code, optional"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_script",
+      "description": "Write a .ps1 script; without param() it runs immediately after writing — output in one call. **Pass arguments in command.** With param() and empty command it only writes; run later with run_ps1 and args.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Script path ending with .ps1"
+          },
+          "content": {
+            "type": "string",
+            "description": "Script content"
+          },
+          "command": {
+            "type": "string",
+            "description": "Runtime arguments, optional"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_skill",
+      "description": "Write a reusable how-to document as a skill. path = skill name, content = markdown.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Skill name, e.g. clean_logs"
+          },
+          "content": {
+            "type": "string",
+            "description": "Markdown description"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "project_doc",
+      "description": "Browse Nafx's own docs: architecture / tools / flows. command = topic.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "architecture / tools / flows, optional to show all"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "unit_convert",
+      "description": "Unit conversion. command like: 100 km to miles, 30 c to f, 1 gb to mb.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Conversion expression"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "replace_in_file",
+      "description": "Replace a piece of text in a file with another. Use for changing a phrase; use set_line to change a whole line.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "find": {
+            "type": "string",
+            "description": "Exact original text"
+          },
+          "replace": {
+            "type": "string",
+            "description": "Replacement text"
+          }
+        },
+        "required": [
+          "path",
+          "find",
+          "replace"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "multi_edit",
+      "description": "Edit several spots in one file at once: a list of find→replace pairs applied in order. Prefer it over repeated replace_in_file when a code change touches several places. find must match the file exactly (including indentation). Unmatched entries are reported and left unchanged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace)"
+          },
+          "edits": {
+            "type": "array",
+            "description": "List of replacements applied in order",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": {
+                  "type": "string",
+                  "description": "要找的原文，必须和文件里完全一致"
+                },
+                "replace": {
+                  "type": "string",
+                  "description": "替换成什么；传空字符串表示删掉这段"
+                }
+              },
+              "required": [
+                "find",
+                "replace"
+              ]
+            }
+          }
+        },
+        "required": [
+          "path",
+          "edits"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_line",
+      "description": "Change line N of a file. Use when the user says 'change line N to X'.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Line number, e.g. 4"
+          },
+          "content": {
+            "type": "string",
+            "description": "New content"
+          }
+        },
+        "required": [
+          "path",
+          "command",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "append_file",
+      "description": "Append to the end of a file without touching existing content. Use when the user says append / add a line / add a paragraph.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "content": {
+            "type": "string",
+            "description": "File content / what to write"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "make_dir",
+      "description": "Create a directory (nested allowed, e.g. a/b/c at once). write_file auto-creates parents, so you needn't run this first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "find_files",
+      "description": "Find files by name or wildcard (e.g. *.txt), recursive over the directory. Use for 'which files have this name'; to search file contents, point grep_file's path at a directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory to search from"
+          },
+          "command": {
+            "type": "string",
+            "description": "Wildcard, e.g. *.txt or *.jsonl"
+          }
+        },
+        "required": [
+          "path",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "file_info",
+      "description": "Show file size, modified time, read-only flag. Use for 'how big' — not run_cmd dir.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "move_path",
+      "description": "Move or rename a file/directory. path=source, command=destination (e.g. scripts\\calc.ps1). Use this to sort files into folders — don't create new files with write_file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Source path"
+          },
+          "command": {
+            "type": "string",
+            "description": "Destination path, e.g. b.txt or scripts\\calc.ps1"
+          }
+        },
+        "required": [
+          "path",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "copy_path",
+      "description": "Copy a file or directory, keeping the original (use move_path to move). path=source, command=destination.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Source path"
+          },
+          "command": {
+            "type": "string",
+            "description": "Destination path; may be a folder (keeps original filename)"
+          }
+        },
+        "required": [
+          "path",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "grep_file",
+      "description": "Search keywords in files, returning only matching lines. When path is a directory it searches recursively (narrow with find=\"*.ps1\"), listed as file → line. Use to locate text — don't read whole files.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Keyword to search"
+          },
+          "find": {
+            "type": "string",
+            "description": "Wildcard filter when path is a directory, e.g. *.ps1, default *"
+          },
+          "content": {
+            "type": "string",
+            "description": "Context lines, 1-5, optional"
+          }
+        },
+        "required": [
+          "path",
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_path",
+      "description": "Delete a file or directory — irreversible. It asks the user before deleting; never deletes directly. Always use this to delete — not run_cmd del/rmdir.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File or directory to delete (relative to workspace, e.g. data/x.txt)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_cmd",
+      "description": "Run one Windows cmd command. If one command does the job, don't write a script; use run_ps for math or objects.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_ps",
+      "description": "Run a PowerShell command. Use for math, objects, regex, JSON; not for plain file operations.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_ps1",
+      "description": "Run a .ps1 script file. To write a script use write_script (write+run in one step), don't split into two steps; run py/js/bat/exe by extension with file_editor(action=\"run\").",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_bat",
+      "description": "Run a .bat / .cmd batch script. Use run_ps1 for .ps1, run_cmd for single commands — don't mix.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Batch file path (relative to workspace, e.g. scripts/run.bat)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Arguments passed to the batch file; empty = none"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_js",
+      "description": "Run a .js script (Windows built-in JScript, no Node needed). For Node scripts (console.log/import) use file_editor(action=\"run\").",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "skill",
+      "description": "Ready-made skills. Try here first for common jobs (count/dedupe/convert/sum/zip) instead of writing your own. command=list shows all.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "help",
+      "description": "Look up the built-in manual and tool details. Try this first when asked 'how do I use X'.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Topic or tool name"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "syshelp",
+      "description": "Look up Windows command parameters and usage. Use for 'how to use command X / what switches' instead of reading local files.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command name, e.g. robocopy / xcopy"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "win_doc",
+      "description": "Look up Microsoft official docs. Use when unsure of command usage or parameters — more accurate than memory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command name to look up, e.g. Get-ChildItem"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "description": "Search the web. **For any fact you don't know (this year / latest / who won / how much / what version), search first — never guess from memory.** Answer after getting results; if nothing found, say so honestly — don't invent.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Search keywords, not a full sentence"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_fetch",
+      "description": "Open a URL and read the main text. Use when web_search gives links and you need details. path = full http(s) URL.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Full URL, e.g. https://example.com"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "rethink",
+      "description": "Restart when off track. Clears the reasoning of recent steps and starts over — use when the direction is wrong or the same tool keeps failing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why restart, one sentence. State clearly what was wrong so the retry sees it"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "think",
+      "description": "Think before acting. **The first action of every new task must be this.** Put reasoning in content: desired result, steps, why this step. **For yourself only, invisible to the user** — use note to speak to the user. Keep under 150 chars, no long essays. Equivalent text block: `.//think ... ./think` in the reply, shown live in the panel stream (thinking), not counted as final answer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Your reasoning, under 100 chars, written here"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "plan",
+      "description": "Make a plan: split the work into steps, each stating tool and output. Call it first for complex tasks, then follow it in think as steps complete.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "string",
+            "description": "Task list, one step per line"
+          }
+        },
+        "required": [
+          "steps"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "say",
+      "description": "Ask the user. Only when information is truly missing and unguessable — blocks until answered. Use note for progress updates, not this. Supports inline Markdown.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What to ask; state what's missing and why in one sentence; inline Markdown supported"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "learn",
+      "description": "Record a lesson. path=task keyword, find=the pitfall, replace=the correct approach.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path (relative to workspace, e.g. data/x.txt)"
+          },
+          "find": {
+            "type": "string",
+            "description": "Original text"
+          },
+          "replace": {
+            "type": "string",
+            "description": "Replacement text"
+          }
+        },
+        "required": [
+          "find"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "unzip",
+      "description": "Extract archives (zip / tar / gz / 7z / rar). Preview contents with zip_list first — don't extract blindly.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Archive path (relative to workspace, e.g. data.zip)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Destination directory; empty = folder named after the archive"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ps",
+      "description": "Show processes. command=memory or empty (sorted by memory).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "install",
+      "description": "Install software via winget. command='search keyword' searches only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command or arguments text"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "finish",
+      "description": "Report or finish. **It is a tool, not text** — call it inside tool_calls, don't print the literal line \"finish(...)\". final must distinguish stages: final=false means not finished yet, just a stage report (task continues); final=true means everything is done, final answer, formal submission. Answer supports Markdown, rendered in the panel. You can also auto-submit with a `.//answer ... ./answer` text block: only when this turn calls no tool, the whole turn ended, answer is non-empty and not truncated; `./answer` does not cut output early — anything after it is still generated before judging; if tool_calls coexist this turn, tool_calls wins and the task continues. finish(final=true) still works.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "What to report/submit; final=false = stage progress or summary, final=true = the final answer; supports Markdown (short paragraphs, lists, `**conclusions**`, code fences)"
+          },
+          "final": {
+            "type": "boolean",
+            "description": "Required, don't omit: true = all done, submit and end; false = not done, stage report (task continues), keep calling tools after. Missing or malformed final does not end the task — treated as unfinished and re-prompted"
+          }
+        },
+        "required": [
+          "answer",
+          "final"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "note",
+      "description": "Say one line to the user, then continue immediately (no wait). In multi-step tasks use it after each step to report progress: 'note.txt moved, 2 logs left'. **Not for questions** — use say. Supports inline Markdown, keep it short. Equivalent text block: `.//note ... ./note`, usable directly when no tool is called.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "One line to the user: what was done, what's next; inline Markdown, no long text"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "http_request",
+      "description": "Send an HTTP request (GET/POST/PUT/DELETE/PATCH), optional headers and body; returns status code and body. Use web_fetch for page text, web_search for search — not this.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Full URL, e.g. https://api.example.com/v1/items"
+          },
+          "method": {
+            "type": "string",
+            "description": "GET (default) / POST / PUT / DELETE / PATCH"
+          },
+          "headers": {
+            "type": "string",
+            "description": "Optional. JSON object string, e.g. {\"Authorization\":\"Bearer xxx\"}"
+          },
+          "body": {
+            "type": "string",
+            "description": "Optional. Request body; pass JSON string directly for POST JSON"
+          },
+          "contentType": {
+            "type": "string",
+            "description": "Optional. Default application/json (when body present)"
+          },
+          "timeout": {
+            "type": "number",
+            "description": "Optional. Timeout seconds, default 20, max 60"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pdf_read",
+      "description": "Read text from a PDF by page. Defaults to first 8 pages, max 1500 chars; use pages for later pages (e.g. \"3\", \"1-5\", \"all\"). Scanned/encrypted files with no extractable text are reported clearly.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "PDF file path (relative to workspace)"
+          },
+          "pages": {
+            "type": "string",
+            "description": "Optional. \"3\" = page 3, \"1-5\" = pages 1-5, \"all\" = all (still limited by maxChars)"
+          },
+          "maxChars": {
+            "type": "number",
+            "description": "Optional. Max chars to return, default 1500, max 4000"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "notify",
+      "description": "Show a system notification (Windows tray balloon). Use when a long task is nearly done so the user comes back — don't pop on every step.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Notification text, one line stating what's ready"
+          },
+          "title": {
+            "type": "string",
+            "description": "Optional. Title, default Nafx"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      }
+    }
+  },
+  {
+    "function": {
+      "name": "net_http",
+      "parameters": {
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "save": {
+            "description": "Optional: save response body to file",
+            "type": "string"
+          },
+          "timeout": {
+            "description": "Timeout seconds, default 15, max 60",
+            "type": "integer"
+          },
+          "body": {
+            "description": "Request body text; with body and no contentType defaults to application/json",
+            "type": "string"
+          },
+          "url": {
+            "description": "Full URL, e.g. http://127.0.0.1:8090/api/health",
+            "type": "string"
+          },
+          "insecure": {
+            "description": "true = accept self-signed certs (local https debugging only)",
+            "type": "boolean"
+          },
+          "headers": {
+            "description": "Request headers, e.g. X-Token: abc; Accept: application/json",
+            "type": "string"
+          },
+          "maxBody": {
+            "description": "Max body chars, default 4000",
+            "type": "integer"
+          },
+          "contentType": {
+            "description": "Content-Type, optional",
+            "type": "string"
+          },
+          "method": {
+            "description": "GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS, default GET",
+            "type": "string"
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Optional: use debug proxy http://127.0.0.1:8899"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Send an HTTP request; shows status code, response headers and first 4000 chars of body. Example: net_http(url=\"http://127.0.0.1:8090/api\")."
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "name": "net_capture",
+      "parameters": {
+        "properties": {
+          "program": {
+            "description": "Capture a program: name or PID, e.g. chrome.exe / 1234; filters by its current TCP/UDP ports. The program needs an open connection/listen.",
+            "type": "string"
+          },
+          "pid": {
+            "description": "Program PID (alternative to program)",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Capture your own request to this URL, e.g. http://127.0.0.1:9100/api/secure",
+            "type": "string"
+          },
+          "method": {
+            "description": "With url, default GET",
+            "type": "string"
+          },
+          "headers": {
+            "description": "With url, e.g. X-Token: abc",
+            "type": "string"
+          },
+          "port": {
+            "description": "Only capture this port",
+            "type": "integer"
+          },
+          "seconds": {
+            "description": "Capture seconds, default 5",
+            "type": "integer"
+          },
+          "pktSize": {
+            "description": "Bytes per packet, default 512",
+            "type": "integer"
+          },
+          "ip": {
+            "description": "Only capture this IP",
+            "type": "string"
+          },
+          "proto": {
+            "description": "tcp/udp/icmp",
+            "type": "string"
+          },
+          "file": {
+            "description": "Output file name",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Packet capture (pktmon, requires admin). Capture a program via program (name or PID, filtered by its current ports); capture your own request via url; capture a port via port. Example: net_capture(program=\"chrome.exe\", seconds=8)."
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "name": "net_proxy",
+      "parameters": {
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "rules": {
+            "description": "Rules JSON (object or string): {\"rules\":[{\"name\":\"mock health\",\"url\":\"/api/health\",\"action\":\"mock\",\"status\":200,\"body\":\"{\\\"ok\\\":true}\"},{\"name\":\"add debug header\",\"url\":\"/api/\",\"setHeaders\":{\"X-Debug\":\"1\"}},{\"name\":\"block delete\",\"method\":\"DELETE\",\"urlRegex\":\"/api/\",\"action\":\"block\"}]}",
+            "type": "string"
+          },
+          "clear": {
+            "description": "When used with log, also clear the log",
+            "type": "boolean"
+          },
+          "action": {
+            "description": "start / stop / status / rules (set rules) / log (recent requests) / clear (clear log)",
+            "type": "string"
+          },
+          "port": {
+            "description": "Listening port, default 8899",
+            "type": "integer"
+          },
+          "limit": {
+            "description": "For log: how many recent entries, default 10",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Local HTTP debug proxy (listens on 127.0.0.1 only): record/rewrite requests, mock responses, block 403. HTTPS is tunneled without decryption. action=start/stop/status/rules/log/clear. rules takes JSON, e.g. {\"rules\":[{\"name\":\"m\",\"url\":\"/api\",\"action\":\"mock\",\"status\":200,\"body\":\"ok\"}]}."
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "name": "net_send",
+      "parameters": {
+        "required": [
+          "port",
+          "data"
+        ],
+        "properties": {
+          "port": {
+            "description": "Target port (required, 1-65535)",
+            "type": "integer"
+          },
+          "hex": {
+            "description": "true = parse data as hex, e.g. 48 65 6C 6C 6F",
+            "type": "boolean"
+          },
+          "host": {
+            "description": "Target host, default 127.0.0.1",
+            "type": "string"
+          },
+          "proto": {
+            "description": "tcp or udp, default tcp",
+            "type": "string"
+          },
+          "waitMs": {
+            "description": "Milliseconds to wait for reply after sending, default 1500, max 10000",
+            "type": "integer"
+          },
+          "count": {
+            "description": "Times to repeat sending, default 1, max 20",
+            "type": "integer"
+          },
+          "data": {
+            "description": "Content to send (text); hex string when hex=true",
+            "type": "string"
+          },
+          "intervalMs": {
+            "description": "Milliseconds between sends",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Send a raw TCP/UDP packet (text or hex), wait a moment and read the reply. Returns sent/received bytes, elapsed time, reply snippet. Example: net_send(port=9000, data=\"PING\\n\")."
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "name": "net_ports",
+      "parameters": {
+        "properties": {
+          "port": {
+            "description": "Only show this port",
+            "type": "integer"
+          },
+          "limit": {
+            "description": "Max rows, default 20",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "description": "List local ports and processes: is a service up, who holds a port. Example: net_ports(port=9100)."
+    },
+    "type": "function"
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "net_packets",
+      "description": "List packets in a capture file. file omitted = latest; index=N shows full request/response of that packet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "pcapng file name or path, default latest"
+          },
+          "index": {
+            "type": "integer",
+            "description": "Show packet N (1-based)"
+          },
+          "port": {
+            "type": "integer",
+            "description": "Only show this port"
+          },
+          "proto": {
+            "type": "string",
+            "description": "tcp / udp / http"
+          },
+          "contains": {
+            "type": "string",
+            "description": "Payload contains this text"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Max rows in list, default 12"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "net_rewrite",
+      "description": "Modify an HTTP request from a capture and resend it over TCP; returns status code and response snippet. Example: net_rewrite(index=1, setHeaders=\"X-Token: abc\").",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "pcapng file name, default latest"
+          },
+          "index": {
+            "type": "integer",
+            "description": "Which packet (1-based)"
+          },
+          "method": {
+            "type": "string",
+            "description": "Change to GET/POST etc."
+          },
+          "replaceUrl": {
+            "type": "string",
+            "description": "Change path/URL"
+          },
+          "setHeaders": {
+            "type": "string",
+            "description": "Set request headers, e.g. X-Token: abc; Accept: application/json"
+          },
+          "removeHeaders": {
+            "type": "string",
+            "description": "Headers to drop, semicolon separated"
+          },
+          "body": {
+            "type": "string",
+            "description": "Replace body"
+          },
+          "bodyReplace": {
+            "type": "string",
+            "description": "Replace body fragments old=>new, separate multiple with ;;"
+          },
+          "host": {
+            "type": "string",
+            "description": "Change destination host"
+          },
+          "port": {
+            "type": "integer",
+            "description": "Change destination port"
+          },
+          "waitMs": {
+            "type": "integer",
+            "description": "Reply wait milliseconds, default 2000"
+          },
+          "save": {
+            "type": "string",
+            "description": "Save the rewritten request to file"
+          }
+        },
+        "required": [
+          "index"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "split_task",
+      "description": "Split a long complex task into 2~4 slices run sequentially by the panel (each slice is an independent run with clean context and its own time budget). Don't use for simple tasks — just do them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "string",
+            "description": "One slice per line, 2~4 lines total. Each slice must be self-contained: what to do, what to produce, how to verify. Write in execution order."
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "subagent",
+      "description": "Sub-agents: create/manage several independent-context sub-agents; give orders, check status, stop, close. Sub-agents only think and answer, no hands (no tools). Each has at most 4096 tokens and you can only open as many as fit memory. Use for independent subtasks (analysis, drafting, review, summary).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "order",
+              "status",
+              "list",
+              "stop",
+              "close"
+            ],
+            "description": "start (creates one; may include message as first order); order (send order to an existing one and wait for reply); status (one agent's state); list (all); stop (pause, resumable); close (close and delete)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Sub-agent name, e.g. researcher. Required for everything except list."
+          },
+          "role": {
+            "type": "string",
+            "description": "At start: its duty/persona in one sentence, e.g. 'You are a code reviewer, only point out flaws'."
+          },
+          "message": {
+            "type": "string",
+            "description": "For order: the instruction/task; at start: the first task."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  }
+]

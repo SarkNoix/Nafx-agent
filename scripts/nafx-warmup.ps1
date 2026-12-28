@@ -60,8 +60,16 @@ function Write-WarmState($Obj) {
     } catch { }
 }
 
-$promptPath = Join-Path $NafxRoot 'agent\prompt.md'
-if (-not (Test-Path $promptPath)) { Say '找不到 agent\prompt.md，跳过预热'; exit 0 }
+# 按 config.json 的 promptLang 选中文/英文提示词与工具定义
+$promptLang = 'zh'
+try {
+    $cfgW = Get-Content (Join-Path $NafxRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($cfgW.promptLang) { $promptLang = ([string]$cfgW.promptLang).Trim().ToLower() }
+} catch { }
+$promptName = if ($promptLang -eq 'en') { 'prompt.en.md' } else { 'prompt.md' }
+$schemaName = if ($promptLang -eq 'en') { 'tools-schema.en.json' } else { 'tools-schema.json' }
+$promptPath = Join-Path $NafxRoot ('agent\' + $promptName)
+if (-not (Test-Path $promptPath)) { Say ('找不到 agent\' + $promptName + '，跳过预热'); exit 0 }
 $system = [IO.File]::ReadAllText($promptPath, [Text.Encoding]::UTF8)
 
 # 只预热 prompt.md 不够：Qwen 的模板会把 tools 定义也塞进 system 前缀，
@@ -70,7 +78,7 @@ $system = [IO.File]::ReadAllText($promptPath, [Text.Encoding]::UTF8)
 # 让「tools + prompt.md」这一段能命中缓存。
 $toolsJson = ''
 try {
-    $schemaPath = Join-Path $NafxRoot 'agent\tools-schema.json'
+    $schemaPath = Join-Path $NafxRoot ('agent\' + $schemaName)
     $flowsPath  = Join-Path $NafxRoot 'agent\flows.json'
     if ((Test-Path $schemaPath) -and (Test-Path $flowsPath)) {
         $map = @{}
@@ -148,7 +156,7 @@ try {
     if (Test-Path $snap) {
         # 提示词 / 工具定义改过之后，旧快照就过期了，别拿它预热。
         $newestSrc = (Get-Item $snap).LastWriteTime
-        foreach ($dep in @('agent\prompt.md', 'agent\tools-schema.json', 'agent\flows.json')) {
+        foreach ($dep in @(('agent\' + $promptName), ('agent\' + $schemaName), 'agent\flows.json')) {
             $dp = Join-Path $NafxRoot $dep
             if ((Test-Path $dp) -and ((Get-Item $dp).LastWriteTime -gt $newestSrc)) { $newestSrc = (Get-Item $dp).LastWriteTime }
         }

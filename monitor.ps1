@@ -1044,8 +1044,9 @@ if ($script:agentMissStreak -ge 2 -and -not $hasAgent -and -not $hasResult -and 
 # ---------------- 上下文 ----------------
 # 系统上下文：模型信息 + 提示词规模 + 工具数量 + 参数
 function Get-SystemContext {
-    $promptPath = Join-Path $Root 'agent\prompt.md'
-    $toolsPath  = Join-Path $Root 'agent\tools-schema.json'
+    $plang = if ($Cfg.promptLang) { ([string]$Cfg.promptLang).Trim().ToLower() } else { 'zh' }
+    $promptPath = Join-Path $Root ('agent\' + $(if ($plang -eq 'en') { 'prompt.en.md' } else { 'prompt.md' }))
+    $toolsPath  = Join-Path $Root ('agent\' + $(if ($plang -eq 'en') { 'tools-schema.en.json' } else { 'tools-schema.json' }))
     $promptLen = 0; $promptChars = 0; $toolCount = 0; $toolLen = 0; $toolChars = 0
     try {
         if (Test-Path -LiteralPath $promptPath) {
@@ -1837,6 +1838,15 @@ while ($listener.IsListening) {
                                     Send-Text -Response $resp -Text ('{"ok":false,"msg":"windowMode 只能是 app / browser / none"}') -Code 400
                                     break
                                 }
+                            }
+                            # 提示词语言：只认 zh / en，统一转小写再写盘
+                            if ($newCfg.PSObject.Properties.Name -contains 'promptLang') {
+                                $pl = ([string]$newCfg.promptLang).Trim().ToLower()
+                                if ($pl -notin @('zh', 'en')) {
+                                    Send-Text -Response $resp -Text ('{"ok":false,"msg":"promptLang 只能是 zh 或 en"}') -Code 400
+                                    break
+                                }
+                                $cur | Add-Member -NotePropertyName 'promptLang' -NotePropertyValue $pl -Force
                             }
                             Save-PanelConfig $cur
                             $script:Cfg = $cur
