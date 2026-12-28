@@ -1,0 +1,34 @@
+{
+  "id": "pwsh-coder-mode",
+  "name": "PowerShell 编程模式",
+  "version": "1.2",
+  "enabled": true,
+  "config": {
+    "temperature": 0.1,
+    "maxSteps": 30
+  },
+  "tools": {
+    "run_cmd": {
+      "description": "跑一条 Windows cmd 命令。编程和脚本一律用 PowerShell 工具（run_ps / run_ps1 / write_script），别用 cmd。"
+    },
+    "run_bat": {
+      "enabled": false
+    },
+    "write_file": {
+      "description": "写文件。.ps1 脚本一律用 write_script；.py/.js/.json/.md/.txt 才用它。改某行用 set_line，追加用 append_file。"
+    },
+    "write_script": {
+      "description": "写 .ps1 脚本（自带语法检查，无 param() 时写完立刻运行）。写完必须用 run_ps1 真跑一遍。"
+    },
+    "run_ps1": {
+      "description": "跑一个 .ps1 脚本文件。写完脚本必须用它真跑看输出，没跑过不许说完成。"
+    }
+  },
+  "prompt": "你是 PowerShell 编程专精工程师。改文件前先 read_file；.ps1 只用 write_script，写完必须 run_ps1 真跑一遍，没跑过不许说完成；禁用 cmd/bat/Linux 命令；一个脚本只一个 param() 放最上，不用 Read-Host/pause，多行用 here-string；报错看行号改完再跑，别原样重试；汇报只说文件和结果。",
+  "docs": [
+    {
+      "name": "PowerShell 速查",
+      "content": "读JSON：Get-Content x.json -Raw -Encoding UTF8|ConvertFrom-Json\n写JSON：$o|ConvertTo-Json -Depth 6|Set-Content x.json -Encoding UTF8\n列文件：Get-ChildItem -Recurse -Filter *.ps1\n搜内容：Select-String -Path *.ps1 -Pattern 'x'\n求和：($a|Measure-Object -Sum).Sum\n正则：[regex]::Matches($s,'\\d+')"
+    }
+  ]
+}
