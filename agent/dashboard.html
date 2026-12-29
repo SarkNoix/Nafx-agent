@@ -5433,6 +5433,122 @@ html[data-theme="mo"] *{
   backdrop-filter:none!important;
   -webkit-backdrop-filter:none!important;
 }
+
+/* ============================================================
+   第二十二轮 · 素 / 墨 叠「Zcode / codeX」代码工具质感（2026-12-29）
+   ------------------------------------------------------------
+   DSH 骨架不动，只把「编程工具的味道」叠上去：
+   ① 代码块改成终端样式：mono 语言标签帽 + 更冷更深的底色
+   ② 元数据全面等宽化（模式标签 / 进度条 / 计时），tabular-nums
+   ③ 选区、键盘焦点环、输入光标统一品牌色
+   ④ 正文里的表格 / 标题 / 分隔线按代码文档排版精修
+   仍只作用于 su / mo，dark / light / glass 不受影响。
+   ============================================================ */
+
+/* ---------- ① 终端式代码块 ---------- */
+:is(html[data-theme="su"],html[data-theme="mo"]) .md-code{
+  margin:10px 0;border:1px solid var(--dsh-line);border-radius:10px;
+  background:var(--dsh-code);overflow:hidden;
+}
+html[data-theme="mo"] .md-code{background:#0e0e10;border-color:#242429}
+:is(html[data-theme="su"],html[data-theme="mo"]) .md-code .md-code-cap{
+  display:flex!important;align-items:center;gap:6px;
+  padding:6px 12px!important;margin:0!important;
+  background:transparent!important;border:none!important;border-bottom:1px solid var(--dsh-line)!important;
+  font-family:ui-monospace,Consolas,"Cascadia Mono",monospace!important;
+  font-size:10.5px!important;font-weight:500;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--dsh-faint)!important;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .md-code .md-code-cap::before{
+  content:'❯';font-size:10px;color:var(--dsh-accent);font-weight:700;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .md-code .code-block{
+  margin:0!important;border:none!important;border-radius:0!important;background:transparent!important;
+  padding:10px 12px!important;font-size:12px!important;line-height:1.6!important;
+  color:var(--dsh-text)!important;max-height:420px;
+}
+/* 裸 code-block（无语言帽包裹的）：保持原样但字号统一、颜色更稳 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .code-block{
+  background:var(--dsh-code);border-color:var(--dsh-line);
+  font-size:12px!important;color:var(--dsh-text)!important;
+}
+html[data-theme="mo"] .code-block{background:#0e0e10;border-color:#242429}
+/* 行内 code 与工具名统一用更冷的等宽 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .inline-code{
+  font-family:ui-monospace,Consolas,"Cascadia Mono",monospace!important;
+  font-size:.86em;padding:1px 5px;border-radius:5px;
+}
+html[data-theme="su"] .inline-code{background:#f1f2f6;border-color:#e3e5ec;color:#4148b3}
+html[data-theme="mo"] .inline-code{background:#1a1b22;border-color:#2a2c38;color:#a9b4ff}
+
+/* ---------- ② 元数据等宽化 ---------- */
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-mode-label{
+  font-family:ui-monospace,Consolas,monospace;font-size:10px!important;letter-spacing:.04em;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .genbar .gb-it b,
+:is(html[data-theme="su"],html[data-theme="mo"]) .genbar{
+  font-family:ui-monospace,Consolas,monospace!important;font-variant-numeric:tabular-nums;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg .msg-meter,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-sec{
+  font-family:ui-monospace,Consolas,monospace!important;font-variant-numeric:tabular-nums;
+}
+/* 发送键旁的模型名：mono 收尾 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .dsh-model-pill{
+  font-family:ui-monospace,Consolas,monospace;font-size:11.5px!important;letter-spacing:.01em;
+}
+
+/* ---------- ③ 选区 / 焦点 / 光标 ---------- */
+:is(html[data-theme="su"],html[data-theme="mo"]) ::selection{
+  background:rgba(var(--accent-rgb),.22);color:var(--dsh-text);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) :focus-visible{
+  outline:2px solid rgba(var(--accent-rgb),.55);outline-offset:1px;border-radius:6px;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner textarea{
+  caret-color:var(--dsh-accent);
+}
+
+/* ---------- ④ 正文排版：代码文档式精修 ---------- */
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble .md-h{
+  font-weight:650;letter-spacing:.005em;line-height:1.5;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble h3.md-h{
+  font-size:16px!important;margin:14px 0 8px!important;padding-bottom:5px;
+  border-bottom:1px solid var(--dsh-line);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble h4.md-h,
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble h5.md-h{
+  font-size:14.5px!important;margin:12px 0 6px!important;color:var(--dsh-text);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble table{
+  width:100%;border-collapse:collapse;margin:10px 0;font-size:13px;
+  border:1px solid var(--dsh-line);border-radius:8px;overflow:hidden;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble th{
+  background:var(--dsh-side);border-bottom:1px solid var(--dsh-line2);
+  padding:6px 10px;text-align:left;font-weight:600;font-size:12px;color:var(--dsh-dim);
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble td{
+  border-top:1px solid var(--dsh-line);padding:6px 10px;color:var(--dsh-text);
+  font-variant-numeric:tabular-nums;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .msg.assistant .bubble tr:hover td{
+  background:var(--dsh-hover);
+}
+/* 步骤行悬停：左侧补一根品牌色细条，编辑器命令面板的感觉 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act{
+  box-shadow:inset 2px 0 0 transparent;transition:background .12s ease,box-shadow .12s ease;
+}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step .step-act:hover,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.open > .step-act{
+  box-shadow:inset 2px 0 0 rgba(var(--accent-rgb),.55);
+}
+/* 滚动条再细一点，更像编辑器 */
+:is(html[data-theme="su"],html[data-theme="mo"]) ::-webkit-scrollbar{width:8px;height:8px}
+:is(html[data-theme="su"],html[data-theme="mo"]) ::-webkit-scrollbar-thumb{
+  background:var(--dsh-line2);border-radius:8px;border:2px solid transparent;background-clip:padding-box;
+}
 </style>
 </head>
 <body>
