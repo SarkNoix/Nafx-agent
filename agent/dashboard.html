@@ -5171,8 +5171,10 @@ html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:r
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner textarea::placeholder{color:var(--dsh-faint)!important}
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner textarea:focus{border:none!important;box-shadow:none!important}
-:is(html[data-theme="su"],html[data-theme="mo"]) .fa-wrap,
-:is(html[data-theme="su"],html[data-theme="mo"]) .reason-wrap{order:0;align-self:center}
+/* 推理力度、Flash Attention 这些「模型怎么算」的旋钮统一靠输入框右侧，
+   排在模型名和发送键前面；左侧只留清空上下文 */
+:is(html[data-theme="su"],html[data-theme="mo"]) .fa-wrap{order:8;align-self:center}
+:is(html[data-theme="su"],html[data-theme="mo"]) .reason-wrap{order:9;align-self:center}
 :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-clear-btn{
   display:inline-flex!important;align-items:center!important;justify-content:center!important;
   order:1;align-self:center;width:32px!important;height:32px!important;padding:0!important;
@@ -5204,7 +5206,7 @@ html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:r
   width:5px;height:5px;right:2px;bottom:2px;background:var(--dsh-accent);box-shadow:none;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .dsh-model-pill{
-  display:inline-flex!important;align-items:center;gap:7px;order:8;
+  display:inline-flex!important;align-items:center;gap:7px;order:7;
   margin-left:auto!important;padding:0 2px;color:var(--dsh-dim);font-size:12px;
   white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;
 }
@@ -5214,7 +5216,7 @@ html[data-theme="mo"] .live-box .step .dsh-step-state{color:#72d39f;background:r
   color:var(--dsh-accent);font-size:11px;font-weight:700;flex-shrink:0;
 }
 :is(html[data-theme="su"],html[data-theme="mo"]) .composer-inner #send{
-  order:9;width:34px!important;height:34px!important;min-width:34px!important;
+  order:10;width:34px!important;height:34px!important;min-width:34px!important;
   border-radius:50%!important;padding:0!important;margin-left:2px;
   background:var(--dsh-accent)!important;color:#fff!important;border:none!important;
   box-shadow:none!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;
