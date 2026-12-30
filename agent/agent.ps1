@@ -538,7 +538,7 @@ function Get-OutputTagBlocks {
     $pos = 0
     while ($pos -lt $Text.Length) {
         $rest = $Text.Substring($pos)
-        $m = [regex]::Match($rest, '\.//([A-Za-z0-9_\-\u4e00-\u9fff]+)')
+        $m = [regex]::Match($rest, '\.//([A-Za-z0-9_\-\u4e00-\u9fff]+)', 'IgnoreCase')
         if (-not $m.Success) {
             $tail = Remove-OrphanClosingTags $rest
             if ($tail) { $blocks += [pscustomobject]@{ type = 'text'; text = $tail; closed = $true } }
@@ -552,7 +552,7 @@ function Get-OutputTagBlocks {
         $bodyStart = $pos + $m.Index + $m.Length
         $afterOpen = $Text.Substring($bodyStart)
         $closeM = [regex]::Match($afterOpen, '\./' + [regex]::Escape($tagType) + '(?![A-Za-z0-9_\-\u4e00-\u9fff])', 'IgnoreCase')
-        $nextOpen = [regex]::Match($afterOpen, '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+')
+        $nextOpen = [regex]::Match($afterOpen, '\.//[A-Za-z0-9_\-\u4e00-\u9fff]+', 'IgnoreCase')
         $closed = $false
         if ($closeM.Success) {
             # 闭合标签优先：块正文里可能会提到 `.//answer` 这类字样（比如解释协议），
@@ -1761,7 +1761,11 @@ function Convert-ArgumentsToJson($Arguments) {
     if ($null -eq $Arguments) { return '{}' }
     if ($Arguments -is [string]) {
         $s = [string]$Arguments
-        if ($s.Trim()) { return $s }
+        if ($s.Trim()) {
+            # 模型把 arguments 传成纯字符串时，原样下传会让下游各自崩；
+            # 这里校验一次，非法 JSON 统一当空参数，别把半截字符串带进执行层。
+            try { $null = $s | ConvertFrom-Json; return $s } catch { return '{}' }
+        }
         return '{}'
     }
     try { return (ConvertTo-Json -InputObject $Arguments -Depth 8 -Compress) } catch { return '{}' }
@@ -2233,6 +2237,11 @@ function Invoke-Model {
     # 这里再补一层：匹配 `工具名(参数)` 或 `工具名({...})`。
     if ($calls.Count -eq 0 -and $msg.content) {
         $txt2 = [string]$msg.content
+        # 代码围栏里的 `工具名(...)` 是示例代码不是真调用（注册表里有 now/ps/help
+        # 这类泛用词，纯文本匹配会误执行）；先剥掉完整围栏，未闭合的尾巴也掐掉。
+        $txt2 = [regex]::Replace($txt2, '(?s)```.*?```', ' ')
+        $li = $txt2.LastIndexOf('```')
+        if ($li -ge 0) { $txt2 = $txt2.Substring(0, $li) }
         $names = ($script:ToolSchemaMap.Keys | ForEach-Object { [regex]::Escape($_) }) -join '|'
         $mCall = [regex]::Match($txt2, '(?s)\b(' + $names + ')\s*\(\s*(.*?)\s*\)\s*$')
         if ($mCall.Success) {
@@ -2246,7 +2255,7 @@ function Invoke-Model {
             # ② 参数是 key=value 形式：answer="..", path=".."
             if (-not $argObj -and $rawArg) {
                 $h = [ordered]@{}
-                foreach ($kv in [regex]::Matches($rawArg, '([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^,]+))')) {
+                foreach ($kv in [regex]::Matches($rawArg, '([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|((?:(?!,\s*[A-Za-z_][A-Za-z0-9_]*\s*=).)+))')) {
                     $k = $kv.Groups[1].Value
                     $v = if ($kv.Groups[2].Success) { $kv.Groups[2].Value } else { $kv.Groups[3].Value.Trim() }
                     $h[$k] = $v
@@ -3966,7 +3975,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         # 围栏头写法尽量宽容，别指望它会按规范写：
         #   ① ```powershell[logcheck.ps1]      ← 标准
         #   ② ```powershell logcheck.ps1        ← 空格代替方括号
-        #   ③ ```powershell                      ← 路径写在第一行注释里
+        #   ③ 已移除：第一行注释不再当文件名（防展示代码被误落盘）
         $fenceRx = [regex]'(?s)```([A-Za-z0-9_+\-]*)[ \t]*(?:\[([^\]\r\n]{1,160})\]|([^\s`]{1,160}\.[A-Za-z0-9]{1,6}))?[ \t]*\r?\n(.*?)```'
         foreach ($f in $fenceRx.Matches([string]$res.content)) {
             if ($fenceHit -ge 4) { break }
@@ -3975,14 +3984,8 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
                     elseif ($f.Groups[3].Success) { $f.Groups[3].Value.Trim() }
                     else { '' }
             $body = $f.Groups[4].Value
-            # ③ 路径写在代码第一行注释里（# logcheck.ps1 / // x.py / REM x.bat）
-            if (-not $rel) {
-                $mHead = [regex]::Match($body, '^\s*(?:#|//|REM|rem)\s*([^\s:<>\|]{1,160}\.[A-Za-z0-9]{1,6})\s*\r?\n')
-                if ($mHead.Success) {
-                    $rel = $mHead.Groups[1].Value.Trim('*', ' ')
-                    $body = $body.Substring($mHead.Length)
-                }
-            }
+            # ③ 已移除：路径写在第一行注释里的写法不再当文件名——那是「展示代码」
+            # 答案的常见写法，v3 路由提示词后会大量出现，不能误当成写文件落盘。
             if (-not $rel) { continue }
             if ($rel -notmatch '\.') {
                 if ($lang -in @('powershell', 'ps1', 'pwsh')) { $rel += '.ps1' }
@@ -4015,10 +4018,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             $halfLang = $mOpen.Groups[1].Value.ToLower()
             $halfRel = if ($mOpen.Groups[2].Success) { $mOpen.Groups[2].Value.Trim() } else { '' }
             $halfBody = $mOpen.Groups[3].Value
-            if (-not $halfRel) {
-                $mH = [regex]::Match($halfBody, '^\s*(?:#|//|REM|rem)\s*([^\s:<>\|]{1,160}\.[A-Za-z0-9]{1,6})\s*\r?\n')
-                if ($mH.Success) { $halfRel = $mH.Groups[1].Value.Trim('*', ' '); $halfBody = $halfBody.Substring($mH.Length) }
-            }
+            # 第一行注释不再当文件名（防展示代码被误落盘）
             if ($halfRel) {
                 $halfTool = if ($halfRel -match '\.ps1$') { 'write_script' } else { 'write_file' }
                 try {
