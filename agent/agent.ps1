@@ -21,7 +21,8 @@ param(
     [string]$Mode = 'normal',
     # 推理力度：0 关闭 / 1 弱 / 2 标准 / 3 强 / 4 MAX
     # 决定「动手前想多深、做完自检几次」——面板那个滑块传进来的。
-    # 本地 4B 模型没有真正的 reasoning 开关，这里靠提示词约束行为；
+    # 本地模式：非 0 才打开 llama 的思考服务（请求里传 chat_template_kwargs.enable_thinking，
+    # 思考从 reasoning_content 回来），不再强制模型先调 think 工具；
     # 接口模式会额外带 reasoning_effort 字段给支持的服务端。
     [int]$Reasoning = 2,
     [switch]$ShowRaw
@@ -1867,6 +1868,15 @@ function Invoke-Model {
                 $(if ($script:IsApiMode -and $Reasoning -ge 1) {
                     ',"reasoning_effort":"' + ([string]$script:ApiEffortMap[$Reasoning]) + '"'
                   } else { '' }) +
+                # 本地 llama 的思考服务：开不开思考由 llama 自己的 reasoning 机制决定
+                # （启动参数 --reasoning auto，逐次请求走 chat_template_kwargs.enable_thinking）。
+                # 面板推理力度 = 0（关闭）→ 明确关掉；>=1 → 打开，思考会作为
+                # delta.reasoning_content 流回来（下面单独收，不混进正文）。
+                # 接口模式不发这个字段，第三方网关不认。
+                $(if (-not $script:IsApiMode) {
+                    if ($Reasoning -ge 1) { ',"chat_template_kwargs":{"enable_thinking":true}' }
+                    else { ',"chat_template_kwargs":{"enable_thinking":false}' }
+                  } else { '' }) +
                 ',"tools":' + $ToolsJson +
                 ',"tool_choice":' + $choice +
                 # 本地 llama 明确开启 prompt cache：每一步只有尾部新增的
@@ -1905,6 +1915,9 @@ function Invoke-Model {
     $resp = $null
     $reader = $null
     $acc = ''
+    # llama 思考服务流回来的思考（delta.reasoning_content）。单独累计：
+    # 不进 $acc（$acc 是正文，要参与 answer 解析 / 复读检测 / 写进历史）。
+    $reasonAcc = ''
     $dtCalls = @{}   # index -> @{ id; name; args }
     $finishReason = ''
     $errMsg = ''
@@ -1958,7 +1971,17 @@ function Invoke-Model {
                 if (-not $chunk.choices) { continue }
                 $d = $chunk.choices[0].delta
                 if ($chunk.choices[0].finish_reason) { $finishReason = [string]$chunk.choices[0].finish_reason }
-                if ($ttft -eq 0 -and $d -and ($d.content -or $d.tool_calls)) { $ttft = $sw.Elapsed.TotalSeconds }
+                if ($ttft -eq 0 -and $d -and ($d.content -or $d.tool_calls -or $d.reasoning_content)) { $ttft = $sw.Elapsed.TotalSeconds }
+
+                # 思考分片（llama 思考服务 / 接口的 reasoning_content）：
+                # 单独累计并单独播报，kind=think → 面板显示成「正在思考」。
+                if ($d -and $d.reasoning_content) {
+                    $rpiece = [string]$d.reasoning_content
+                    $liveChars += $rpiece.Length
+                    $reasonAcc += $rpiece
+                    Write-Host $rpiece -NoNewline -ForegroundColor DarkGray
+                    StreamPiece -Text $rpiece -Kind 'think'
+                }
 
                 # 纯文本分片
                 if ($d.content) {
@@ -2034,6 +2057,7 @@ function Invoke-Model {
             Write-Log ("  模型请求失败，重试一次：" + $errMsg)
             Start-Sleep -Seconds 2
             $acc = ''
+            $reasonAcc = ''
             $dtCalls = @{}
         }
     }
@@ -2252,6 +2276,8 @@ function Invoke-Model {
 
     return [pscustomobject]@{
         content   = [string]$msg.content
+        # llama 思考服务流回来的思考（没开思考 / 模型不思考时是空串）
+        reasoning = [string]$reasonAcc
         calls     = $calls
         raw_calls = $(if ($calls.Count -gt 0) { ConvertTo-Json -InputObject @($calls) -Depth 8 -Compress } else { '' })
         tokens    = $tokEst
@@ -2303,7 +2329,7 @@ function Expand-ServerContext {
                    '-t', [string]$threads, '-tb', [string]$threads, '-np', [string]([int]$cfgNow.parallel),
                    '--cache-prompt', '--cache-reuse', '256', '--slot-save-path', (Join-Path $Root 'cache\slots'),
                    '--load-mode', $loadMode2, '--prio', '0', '--timeout', '600', '-fa', 'off',
-                   '--jinja', '--reasoning', 'off', '--repeat-penalty', '1.1', '--repeat-last-n', '256')
+                   '--jinja', '--reasoning', 'auto', '--repeat-penalty', '1.1', '--repeat-last-n', '256')
 
         Write-Log ('  [紧急扩上下文] ' + $cur + ' → ' + $target + '（可用内存 ' + $freeMB + ' MB），重启模型服务')
         Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -2415,7 +2441,7 @@ function Invoke-ChatTask {
     $msgs += '{"role":"user","content":' + (To-JsonStr $Text) + '}'
 
     $body = '{"model":' + (To-JsonStr $script:ApiModelName) + ',"messages":[' + ($msgs -join ',') +
-            '],"temperature":0.8,"top_p":0.9,"max_tokens":300}'
+            '],"temperature":0.8,"top_p":0.9,"max_tokens":300' + $(if (-not $script:IsApiMode) { ',"chat_template_kwargs":{"enable_thinking":false}' } else { '' }) + '}'
     try {
         $chatHeaders = @{}
         if ($script:ApiKey) { $chatHeaders['Authorization'] = 'Bearer ' + $script:ApiKey }
@@ -3060,14 +3086,15 @@ if (-not [string]::IsNullOrWhiteSpace($personalPrompt)) {
 }
 
 # 推理力度：把「想多深」写成可执行的规矩，而不是一句「请仔细思考」。
-# 本地 4B 没有真 reasoning，靠这段约束行为；关闭档要明确说「别多想」，
-# 否则模型照样会自己铺一堆 think，白白烧步数。
+# 真正的「思考」走 llama 的思考服务（--reasoning auto + 请求 enable_thinking，
+# 结果在 reasoning_content 里）：面板非 0 才开，不再强制模型调 think 工具；
+# 这段只约束「想多深、怎么用这些想法」。0 档要明确说别多想，也别再写 think。
 $reasonBody = ''
 switch ($Reasoning) {
-    0 { $reasonBody = '用户把推理力度关掉了。直接作答或直接动手：不要额外的权衡和反复推翻，不要用 think 写分析；信息够就直接做，做完一句话交代结果。' }
+    0 { $reasonBody = '用户把思考关掉了。直接作答或直接动手：不要调 think 工具、不要写 .//think，也不要做额外的权衡和反复推翻；信息够就直接做，做完一句话交代结果。' }
     1 { $reasonBody = '弱。只抓主干：想一步「先做什么」就动手，别铺完整计划；一次能做完的事不要拆成多步。' }
     2 { $reasonBody = '标准。动手前想清楚三件事：入口是什么、输入输出各是什么、出错时怎么办。做完自检一次——结果对不对、有没有漏掉原话里的要求，有问题就修一次再收尾。' }
-    3 { $reasonBody = '强。先在 think 列 3–5 步简短计划再动手；考虑边界情况（文件不存在、命令报错、路径带空格）；每步看完返回值再继续，偏了就改；收尾前对照用户原话逐项检查。' }
+    3 { $reasonBody = '强。先在思考里列 3–5 步简短计划再动手（llama 思考开着，想法会被记下来；没有思考输出时可以调 think 或写 .//think）；考虑边界情况（文件不存在、命令报错、路径带空格）；每步看完返回值再继续，偏了就改；收尾前对照用户原话逐项检查。' }
     4 { $reasonBody = @'
 MAX。想法要写在文件里，不要全堆在回复里 —— 这台机器上下文只有六千，一步写满下一步就没得用了：
 1) 第一轮先调 plan 把计划列全（目标、3~6 步、可能失败的两处、备选做法）；列完后按它走，不重复列。
@@ -3175,7 +3202,7 @@ if ($Mode -eq 'auto') {
         "先判断这件事「做到什么程度算能交差」，再看手上有什么能用的。" + "`n" +
         "没有人给你确认方向，所以每一步都要问自己：这一步做完，就算我卡在这儿，" +
         "交出去的东西是不是完整的？不是的话，把不完整的部分也算进计划。" + "`n" +
-        "遇到不知道的地方，**自己拍板**，然后把「我为什么这么选」写进 ``think``，" +
+        "遇到不知道的地方，**自己拍板**，把「我为什么这么选」记在思考里，" +
         "最后在 answer 里带一句，用户回来看得懂。" + "`n" +
         "实在做不下去，用 ``finish`` 说清楚卡在哪一步、缺什么，别硬耗步数。"
     Write-Log '  模式：自主（禁止 say）'
@@ -3184,7 +3211,7 @@ if ($Mode -eq 'auto') {
         "这是复杂任务，做扎实比做快重要：先拆步、排顺序、一次只做一步。" + "`n" +
         "跑命令/写脚本必须看输出验证；``write_file`` 写完不用回读（工具返回已说明写没写进去）。" + "`n" +
         "两步以上才 ``plan``，一步能干完的直接做，别为走流程先列计划。" + "`n" +
-        "每做完一步在 ``think`` 写一句「这步成没成、下一步做什么」。有现成技能优先用技能。"
+        "每做完一步想一句「这步成没成、下一步做什么」（写进思考或 ``think``）。有现成技能优先用技能。"
     Write-Log '  模式：工作（要求先列计划）'
 } else {
     $sysFull += "`n`n## 现在是常规模式" + "`n`n" +
@@ -3194,7 +3221,7 @@ if ($Mode -eq 'auto') {
         "看一眼就知道用什么工具，那就直接用，不要为了「显得谨慎」先写一大段推理。" + "`n" +
         "简单任务通常一步到三步就完事：读 → 改 → 答，或者查 → 答。" + "`n" +
         "只有当真的拿不准（路径不对、工具选不准、结果不符合预期）时，才多花时间想。" + "`n" +
-        "``think`` 写一两句就够，别复述任务本身 —— 用户已经知道他要什么。"
+        "真要记想法（思考 / ``think`` / ``.//think``）时写一两句就够，别复述任务本身 —— 用户已经知道他要什么。"
     Write-Log '  模式：常规'
 }
 
@@ -3302,7 +3329,7 @@ $script:PendingSpeech = ''
 $script:SpeechIdx = -1
 # 已经问过的问题（防止同一个问题反复问）
 $script:AskedQuestions = @()
-# 第一步「必须先 think」的打回次数。限 2 次，防止模型死活不肯 think 时把上下文撑爆。
+# 第一步「先想清楚」的打回次数（只在推理力度非 0 时启用）。限 2 次，防止模型死活不肯想时把上下文撑爆。
 # 工作模式下「必须先 plan」的打回次数。同样限 2 次。
 $script:planNudge = 0
 $script:thinkNudge = 0
@@ -3830,6 +3857,20 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         if ($hbPs) { try { $hbPs.Stop() } catch { } }
         if ($hbRunspace) { try { $hbRunspace.Dispose() } catch { } }
 
+        # ---- 思考和进度自动播报给用户 ----
+        # llama 思考服务产出的 reasoning_content 本来就该给用户看：
+        # 直接按「第 N 步 · 思考」写进会话流（面板显示成灰色想法块）。
+        # 只在面板开了推理力度（Reasoning>=1）时 llama 才会产出它；关闭档这里是空的。
+        if ($res.PSObject.Properties['reasoning'] -and [string]$res.reasoning) {
+            $bcR = ([string]$res.reasoning).Trim()
+            if ($bcR.Length -ge 8) {
+                if ($bcR.Length -gt 2000) { $bcR = $bcR.Substring(0, 2000) + '…' }
+                Add-SessionNote -Text ("第" + $step + "步 · " + $bcR) -Kind 'think'
+                $oneLineR = ($bcR -replace '\s+', ' ')
+                Write-Log ('  [思考] ' + $oneLineR.Substring(0, [Math]::Min(80, $oneLineR.Length)))
+            }
+        }
+
     } catch {
         Write-Host ''
         # ---- llama 回 400：多半是输入超了 n_ctx ----
@@ -4301,42 +4342,46 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
         }
         Write-Log ("  [要求先计划] 已经打回 2 次还不肯 plan，放行 " + $toolName)
     }
-    # ---- 新任务的第一步必须是 think ----
-    # Qwen3-4B-Instruct 没有内置 thinking（reasoning 关着，也没有 reasoning_content），
-    # 模型容易一上来就瞎动手：实测写计算器时没想清楚就写脚本，
-    # 运算符写成 div、测试还是假的（$(12+3) 而不是调用脚本）。
-    # 这里强制它动手前先把推理写进 think 工具。
+    # ---- 第一步得先想清楚（只在面板开了推理力度时要求）----
+    # 「必须输出 think」这条已经去掉：面板推理力度 = 关闭(0) 时，模型想直接动手就放行；
+    # 只有滑块非 0 才要求「先想」。
+    #
+    # 开了推理力度时，思考走 llama 的思考服务：请求里带 chat_template_kwargs.enable_thinking，
+    # 模型先产出 reasoning_content（上面已收进 $res.reasoning），那就算想过了 ——
+    # 只要这一步真吐出了思考就不再打回。没吐思考、又直接去调工具时，才让模型先调
+    # think（或用 .//think 文本块）把想法写清楚，再回来调 $toolName。
     #
     # 判断口径：只放行 think 和 finish。不能放 say ——
     # 曾经把 say 加进豁免名单（想着「允许它先提问」），结果模型发现
     # 调 list_dir 被拦两次后改用 say，把整段推理当「问题」发出去，
     # 然后干等用户回答 60 秒，一个「列目录」的简单任务就这么废了。
     #
-    # 必须限次数。第一版没有上限，模型就是不肯 think，
+    # 必须限次数。第一版没有上限，模型就是不肯想，
     # 结果连续被拦 8 次，每次把提示词往 history 里塞一遍，
     # 直接把上下文撑到 400 Bad Request（实测「列目录」跑了 196 秒最后 error）。
     # 拦两次还不听话就放行 —— 宁可少一次思考，不能把任务卡死。
     #
     # web_search 也不拦。实测「查一下今年诺贝尔文学奖得主是谁」：
-    # 模型第一个动作就想 web_search（这是最对的反应），被拦去 think 之后
+    # 模型第一个动作就想 web_search（这是最对的反应），被拦去想之后
     # 它反而被「未来事件查不到」这个念头带偏，改成 say 问用户了。
     # 直接查比先纠结强，不拦。
     $anyStep = ($state.steps.Count -gt 0)
+    $thoughtThisTurn = ($res.PSObject.Properties['reasoning'] -and ([string]$res.reasoning).Trim().Length -ge 8)
     # plan 也豁免：工作模式下第一步就该是 plan，不是 think。
-    # 网络调试的 net_* 也豁免：4B 模型第一步就想抓包，这是对的；
-    # 硬拦去 think 它会写一大段计划，超出输出上限被截成没结尾的 JSON，
+    # 网络调试的 net_* 也豁免：模型第一步就想抓包，这是对的；
+    # 硬拦去想它会写一大段计划，超出输出上限被截成没结尾的 JSON，
     # 反而空转两轮把上下文撑爆（2026-11-22 实测）。
     $firstStepOk = @('think', 'finish', 'web_search', 'plan', 'net_capture', 'net_packets', 'net_rewrite', 'net_ports')
-    if (-not $anyStep -and -not $script:SimpleTask -and $toolName -notin $firstStepOk) {
+    if ($Reasoning -ge 1 -and -not $anyStep -and -not $thoughtThisTurn -and -not $script:SimpleTask -and $toolName -notin $firstStepOk) {
         $script:thinkNudge = [int]$script:thinkNudge + 1
         if ($script:thinkNudge -le 2) {
-            Write-Log ("  [要求先想] 第 $($script:thinkNudge) 次打回：" + $toolName + " → 先 think")
+            Write-Log ("  [要求先想] 第 $($script:thinkNudge) 次打回：" + $toolName + " → 先想")
             $history += @{ role = 'user'; content = (
-                "第一步还没写想法。先调 think 工具，把推理写进 content（这个任务要什么结果、" +
+                "第一步还没想清楚。先调 think 工具把想法写进 content（这个任务要什么结果、" +
                 "分几步、每步用什么工具、怎么判断做对了），然后再调 $toolName。") }
             continue
         }
-        Write-Log ("  [要求先想] 已经打回 2 次还不肯 think，放行 $toolName")
+        Write-Log ("  [要求先想] 已经打回 2 次还不肯想，放行 $toolName")
     }
 
     $argsObj = $null
@@ -5527,7 +5572,7 @@ $target = [Math]::Min($targetByBudget, [Math]::Max($targetByShare, 1400))
             $recentErr = (($failRun | ForEach-Object { "- " + [string]$_.tool + " " + [string]$_.note }) -join "`n")
             $history += @{ role = 'user'; content = (
                 "你已经连着出错 " + $failRun.Count + " 次了，别再原样重试。" + "`n" +
-                "先停下来想清楚三件事，写进下一步的 think：" + "`n" +
+                "先停下来想清楚三件事，写在下一步的思考里（think / .//think 都可以）：" + "`n" +
                 "1. 错在哪？看上面的错误消息，具体是哪一句。" + "`n" +
                 "2. 为什么会错？是我的参数写错了、目标选错了、还是这个工具根本不适合干这件事？" + "`n" +
                 "3. 下一步具体怎么做？要和刚才的做法**不一样**。" + "`n`n" +

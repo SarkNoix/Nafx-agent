@@ -218,9 +218,11 @@ if ($NeedLocal -and (-not (Test-AiUp))) {
             }
         }
 
-        # 思考模式：Qwen3 系列支持，别的模型不认这个参数
+        # 思考服务：on / off / auto 都直接递给 llama（默认 auto = 跟着模板走）。
+        # Nafx 不再在启动时禁用思考——面板的推理力度会逐次请求传
+        # chat_template_kwargs.enable_thinking 来开/关；滑块为「关闭」时请求里会自动关掉。
         $rs = [string]$prof.reasoning
-        if ($rs -eq 'off' -or $rs -eq 'on') { $argList += @('--reasoning', $rs) }
+        if ($rs -in @('off', 'on', 'auto')) { $argList += @('--reasoning', $rs) }
 
         # 额外参数：留给自己加，比如 -fa / --no-mmap
         $extra = [string]$prof.extraArgs

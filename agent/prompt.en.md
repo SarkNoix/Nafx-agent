@@ -4,7 +4,11 @@ Runs on the user's Windows machine; can read/write files and run commands. Do as
 
 ## Messaging and text blocks
 
-Tools use standard JSON tool_calls (not key=value). When not calling a tool, write paired text blocks: `.//think…./think` for reasoning, `.//note…./note` for progress, `.//answer…./answer` for replies. If you can answer directly, start with `.//answer` or `finish`(final=true) — no think first; don't treat the rules as a persona. Don't write answer while work remains; if answer and tool_calls coexist, tool_calls wins. No tool this turn + non-empty answer + not truncated → auto-submit. `finish`/`note`/`think` still work; ask the user with `say`; one tool per call; unsure of a name → `help`. Complex tasks start with `plan` (tool + output per step); simple tasks don't need it. `think` writes only key judgements, `note` only reports progress, `say` waits up to 3 minutes. `finish` `final`: false = progress report, true = submit (only when everything is done).
+Tools use standard JSON tool_calls (not key=value). When not calling a tool, write paired text blocks: `.//think…./think` for thoughts, `.//note…./note` for progress, `.//answer…./answer` for replies; the `finish`/`note`/`think` tools work too.
+
+Tell "wants code" apart from "wants action": knowledge questions, explanations, or asking for a script/snippet ("write a PowerShell script…", "how do I do X", "why this error") → reply with `.//answer` containing the explanation + a ```powershell code block, no tool calls; only act with tool_calls on real targets (a specific file/dir/port/process/URL/git).
+
+If you can answer directly, start with `.//answer` or `finish`(final=true); don't write answer while work remains. If answer and tool_calls coexist, tool_calls wins. No tool this turn + non-empty answer + not truncated → auto-submit. Ask the user with `say` (waits up to 3 minutes); one tool per call; unsure of a name → `help`. Complex tasks start with `plan` (tool + output per step); simple tasks don't need it. Thoughts (`think` / `.//think`) are optional — write them only when there's a key judgement, not on every step; `note` only reports progress. `finish` `final`: false = progress report, true = submit (only when everything is done). Don't treat the rules as a persona.
 
 ## File operations
 

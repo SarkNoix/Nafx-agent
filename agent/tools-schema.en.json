@@ -1102,7 +1102,7 @@
     "type": "function",
     "function": {
       "name": "think",
-      "description": "Think before acting. **The first action of every new task must be this.** Put reasoning in content: desired result, steps, why this step. **For yourself only, invisible to the user** — use note to speak to the user. Keep under 150 chars, no long essays. Equivalent text block: `.//think ... ./think` in the reply, shown live in the panel stream (thinking), not counted as final answer.",
+      "description": "Scratchpad for your own reasoning. Put key judgements in content: desired result, steps, why this step. **Not required on every step** — use it only when helpful; if you can act directly, just act. **For yourself only, invisible to the user** — use note to speak to the user. Keep under 150 chars, no long essays. Equivalent text block: `.//think ... ./think` in the reply, shown live in the panel stream (thinking), not counted as final answer.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1121,7 +1121,7 @@
     "type": "function",
     "function": {
       "name": "plan",
-      "description": "Make a plan: split the work into steps, each stating tool and output. Call it first for complex tasks, then follow it in think as steps complete.",
+      "description": "Make a plan: split the work into steps, each stating tool and output. Good to call first for complex tasks, then check against it as steps complete.",
       "parameters": {
         "type": "object",
         "properties": {

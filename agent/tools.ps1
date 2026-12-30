@@ -3628,12 +3628,11 @@ print(json.dumps({"pages": n, "shown": shown, "text": "\n".join(out), "cut": cut
             }
 
             'think' {
-                # 显式的「先想清楚」。
-                # Qwen3-4B-Instruct 是 Instruct 版，没有内置 thinking
-                # （reasoning 关着，响应里也没有 reasoning_content 字段），
-                # 所以只能靠这个工具把「想」和「做」分开：
+                # 可选的想法草稿工具 —— 不再强制每步/开头必调。
+                # 开了推理力度时，真正的思考由 llama 思考服务产出（reasoning_content）；
+                # think 是给模型「把想和做分开写下来」的备用通道：
                 #   think    → 只写推理，不碰任何文件
-                #   其它工具 → 新任务的第一个动作必须是 think（agent.ps1 里约束）
+                #   其它工具 → 只有开了推理力度、又没产出思考时才被打回先想（agent.ps1 里约束）
                 # 想法可能被塞进任意字段。
                 # 实测一个全新任务里模型连写两次 think 都被判「没写想法」，
                 # 内容是完整的推理，只是没放 content —— 4B 不会严格照 schema 填。

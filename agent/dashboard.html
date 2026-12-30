@@ -5906,13 +5906,13 @@ html[data-theme="mo"] .cube-intro{--cube-x:#5b8def;--cube-y:#e8a04d;--cube-z:#9b
             <div class="reason-ticks" id="reasonTicks"><span>关闭</span><span>弱</span><span>标准</span><span>强</span><span style="display:none">MAX</span></div>
             <div class="reason-next" id="reasonNext">下一次回答生效</div>
             <div class="reason-about" id="reasonAbout">
-              <p class="ra-lead">这不是让模型“更用力”，而是决定它动手前愿意花多少内心草稿。档位越高，越会先排查、列计划、事后自检；代价是更慢，也更费 token。</p>
+              <p class="ra-lead">这不是让模型“更用力”，而是决定它动手前愿意花多少内心草稿（非“关闭”档会打开 llama 的思考服务，思考单独流出来显示）。档位越高，越会先排查、列计划、事后自检；代价是更慢，也更费 token。</p>
               <div class="ra-row"><i class="ra-lv lv0">关闭</i><span>不额外思考，直接给结果。适合一两个字、纯执行类指令。</span></div>
               <div class="ra-row"><i class="ra-lv lv1">弱</i><span>只抓主干，一遍做完。适合简单问答、格式改写、短文案。</span></div>
               <div class="ra-row"><i class="ra-lv lv2">标准</i><span>想清楚再动手，做完自检。日常默认档，绝大多数任务够用。</span></div>
-              <div class="ra-row"><i class="ra-lv lv3">强</i><span id="raLv3T">先在 think 里列计划、逐步验证，走偏了会回头改做法。适合多步任务、改代码、排查问题。<b>现在是面板能拖到的最高档。</b></span></div>
+              <div class="ra-row"><i class="ra-lv lv3">强</i><span id="raLv3T">先想清楚再列计划、逐步验证，走偏了会回头改做法。适合多步任务、改代码、排查问题。<b>现在是面板能拖到的最高档。</b></span></div>
               <div class="ra-row" id="raLv4"><i class="ra-lv lv4" id="raLv4L">MAX（接口模式）</i><span id="raLv4T">只在接口模式出现：不掐输出、计划必须写全。接口上跑得动，纯 CPU 本地跑三次只有 19.8 / 33 / 33 分，所以本地模式里把它藏起来。</span></div>
-              <p class="ra-how">它怎么想：先在 think 里过一遍 目标 → 约束 → 步骤 → 风险；每执行一步检查结果；同一个问题连续两次没进展就换做法；收尾前逐条核对你的原话，缺哪条补哪条。</p>
+              <p class="ra-how">它怎么想：先在思考里过一遍 目标 → 约束 → 步骤 → 风险；每执行一步检查结果；同一个问题连续两次没进展就换做法；收尾前逐条核对你的原话，缺哪条补哪条。</p>
             </div>
           </div>
         </div>
@@ -9675,8 +9675,8 @@ function applyReasonMax(apiMode){
   var track = $('reasonTrack'); if (track) track.setAttribute('aria-valuemax', String(REASON_MAX));
   var lv3 = $('raLv3T');
   if (lv3) lv3.innerHTML = apiMode
-    ? '先在 think 里列计划、逐步验证，走偏了会回头改做法。适合多步任务、改代码、排查问题。'
-    : '先在 think 里列计划、逐步验证，走偏了会回头改做法。适合多步任务、改代码、排查问题。<b>现在是本地模式能拖到的最高档。</b>';
+    ? '先想清楚再列计划、逐步验证，走偏了会回头改做法。适合多步任务、改代码、排查问题。'
+    : '先想清楚再列计划、逐步验证，走偏了会回头改做法。适合多步任务、改代码、排查问题。<b>现在是本地模式能拖到的最高档。</b>';
   var lv4 = $('raLv4');
   if (lv4) lv4.style.display = apiMode ? '' : 'none';
   // 从接口切回本地：当前若是 MAX，降回「强」，别留一个本地不显示的档位

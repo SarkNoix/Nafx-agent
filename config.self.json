@@ -33,7 +33,7 @@
     "parallel":  1,
     "modelProfile":  {
                          "chatTemplate":  "jinja",
-                         "reasoning":  "off",
+                         "reasoning":  "auto",
                          "extraArgs":  ""
                      },
     "kvCacheTypeK":  "f16",
