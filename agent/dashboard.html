@@ -5601,7 +5601,30 @@ html[data-theme="mo"] .cube-intro{--cube-x:#5b8def;--cube-y:#e8a04d;--cube-z:#9b
 @keyframes cube-glow{0%{opacity:0}40%{opacity:.55}100%{opacity:.9}}
 @keyframes cube-shadow{0%{opacity:0}45%{opacity:.6}100%{opacity:1}}
 @media (prefers-reduced-motion: reduce){.cube-intro{display:none!important}}
-</style>
+
+/* ===== 进行中的工具调用标题：Hero 效果（文字颜色缓慢流动） ===== */
+@keyframes liveHeroFlow{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-tool,
+:is(html[data-theme="su"],html[data-theme="mo"]) .live-stream .ls-label{
+  color:transparent!important;
+  background-image:linear-gradient(90deg,#2f6feb 0%,#6d4dff 22%,#e0489a 44%,#6d4dff 66%,#2f6feb 88%,#2f6feb 100%)!important;
+  background-size:300% 100%!important;
+  background-position:0% 50%!important;
+  background-repeat:repeat!important;
+  -webkit-background-clip:text!important;
+  background-clip:text!important;
+  -webkit-text-fill-color:transparent!important;
+  text-shadow:none!important;
+  animation:liveHeroFlow 7s linear infinite;
+}
+:is(html[data-theme="mo"]) .live-box .step.live-row .live-tool,
+:is(html[data-theme="mo"]) .live-stream .ls-label{
+  background-image:linear-gradient(90deg,#6ea8fe 0%,#b58cff 22%,#ff7ab8 44%,#b58cff 66%,#6ea8fe 88%,#6ea8fe 100%)!important;
+}
+@media (prefers-reduced-motion: reduce){
+  :is(html[data-theme="su"],html[data-theme="mo"]) .live-box .step.live-row .live-tool,
+  :is(html[data-theme="su"],html[data-theme="mo"]) .live-stream .ls-label{animation:none!important;}
+}</style>
 </head>
 <body>
 
